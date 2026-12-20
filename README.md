@@ -12,6 +12,14 @@ A Markdown-first document and research library with a lightweight writing surfac
 ![License](https://img.shields.io/badge/license-MIT-c9a86a)
 ![Offline](https://img.shields.io/badge/network-none-8fbf9f)
 
+![MoCoWord workspace](assets/screenshots/workspace.png)
+
+*The writing workspace: chapter tree, shared research library and the editor.*
+
+![Reader mode](assets/screenshots/reader.png)
+
+*Reader mode with the table of contents.*
+
 ## Features
 
 ### Write without leaving the page
