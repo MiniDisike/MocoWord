@@ -4,7 +4,7 @@
 
 > 文档与资料分离的本地写作台 · 多文共享资料库
 
-墨刻（MoCoWord）是一款面向 Windows 的本地优先写作与文档工作台：正文、分卷、资料文档、共享资料库、批注、版本与可选的加密保险箱都在一个安静的界面里。不需要账号，不连接云端，也没有遥测。
+以 MD 格式为主的文档资料库与轻便书写台：在工作区里，哪怕是 TXT 和 MD，也能插入图片、归纳围绕主文档展开的相关资料群。墨刻（MoCoWord）面向 Windows，把正文、分卷、资料文档、共享资料库、批注、版本和可选的加密保险箱放在一个安静的界面里 - 不需要账号，不连接云端，也没有遥测。
 
 [功能](#功能) · [隐私](#隐私) · [下载](#下载) · [从源码构建](#从源码构建) · [许可](#许可)
 
@@ -32,7 +32,7 @@
 - **古语 / 方言 / 语体标签**：古文、文言、书面、口语、敬称、谦称以及粤语、吴语、湘语、闽南语、西南官话等方言分区，用不同颜色的标签标出。
 - **多义项分组**：像「谱写」「看」「说」「走」这类多义词会按义项分开列，避免把「作曲」的「谱写」混进「写文章」。
 - **精选优先，词林兜底**：已收录的词只用精选词条；没收录的词才参考清洗过的同义词词林，并明确标为「语境参考」，不冒充贴切近义。
-- **中文**使用内置的「墨刻近义词」词库（cocovs 制作），可在设置里切换或导入外部 JSON / CSV 词库；**英文**近义词使用随软件附带的 Princeton WordNet 3.0。
+- **中文**使用内置的「墨刻近义词」词库（cocovs 制作，已单独开源：[moco-thesaurus](https://github.com/MiniDisike/moco-thesaurus)），可在设置里切换或导入外部 JSON / CSV 词库；**英文**近义词使用随软件附带的 Princeton WordNet 3.0。
 - 点击建议立即替换选区，单步撤销；完全离线，不联网。
 
 ### 批注、版本与草稿保护
@@ -104,6 +104,7 @@ test/              后端与 Electron 界面测试
 - [docx](https://github.com/dolanmiu/docx)：Word 导出
 - [iconv-lite](https://github.com/ashtuchkin/iconv-lite)：兼容旧文本编码
 - [wordnet-db](https://github.com/moos/wordnet-db)：Princeton WordNet 3.0 数据
+- [moco-thesaurus](https://github.com/MiniDisike/moco-thesaurus)：中文近义词词库
 - [esbuild](https://esbuild.github.io/)：打包（开发用）
 - [Marcellus](https://fonts.google.com/specimen/Marcellus)：品牌字体（SIL OFL）
 

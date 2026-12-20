@@ -4,7 +4,7 @@
 
 > A local-first writing workspace where documents and research live side by side.
 
-MoCoWord (墨刻) is a desktop writing and document workspace for Windows. It keeps your manuscripts, research notes, a shared reference library, annotations and an optional encrypted vault in one quiet place - with no account, no cloud and no telemetry.
+A Markdown-first document and research library with a lightweight writing surface: inside a workspace, even plain TXT and Markdown files can hold inline images and gather the related research that grows around a main document. MoCoWord (墨刻) is a Windows desktop app that keeps manuscripts, volumes, research notes, a shared reference library, annotations, versions and an optional encrypted vault in one quiet place - with no account, no cloud and no telemetry.
 
 [Features](#features) · [Privacy](#privacy) · [Download](#download) · [Build from source](#build-from-source) · [License](#license)
 
@@ -27,7 +27,7 @@ MoCoWord (墨刻) is a desktop writing and document workspace for Windows. It ke
 
 ### A better word when you need one
 - Select a word and open **✦ Synonyms** for a compact suggestion panel.
-- **Chinese**: the built-in curated thesaurus (墨刻近义词) separates *close synonyms* from *near synonyms*. Near matches appear in a warm tone with a dashed badge and usage notes, so you check the context before replacing. Classical, dialect and register labels (spoken, written, honorific, regional...) are shown where they apply, and polysemous words are grouped by sense.
+- **Chinese**: the built-in curated thesaurus (墨刻近义词, open-sourced at [moco-thesaurus](https://github.com/MiniDisike/moco-thesaurus)) separates *close synonyms* from *near synonyms*. Near matches appear in a warm tone with a dashed badge and usage notes, so you check the context before replacing. Classical, dialect and register labels (spoken, written, honorific, regional...) are shown where they apply, and polysemous words are grouped by sense.
 - **English**: synonym suggestions are powered by the bundled Princeton WordNet 3.0.
 - Replace in one click, undo in one step - all offline.
 
@@ -100,6 +100,7 @@ test/              backend and Electron UI tests
 - [docx](https://github.com/dolanmiu/docx) - Word export
 - [iconv-lite](https://github.com/ashtuchkin/iconv-lite) - legacy text encodings
 - [wordnet-db](https://github.com/moos/wordnet-db) - Princeton WordNet 3.0 data
+- [moco-thesaurus](https://github.com/MiniDisike/moco-thesaurus) - Chinese thesaurus data
 - [esbuild](https://esbuild.github.io/) - bundling (development)
 - [Marcellus](https://fonts.google.com/specimen/Marcellus) - brand typeface (SIL OFL)
 
