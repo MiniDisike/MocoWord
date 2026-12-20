@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: inkasset:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>墨刻</title>
+  <style>
+    
+    html, body { background: #0f1217; }
+  </style>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-theme="ink">
+  <div id="boot-veil" class="boot-veil" role="status" aria-label="正在启动">
+    <div class="boot-column" aria-hidden="true">
+      <span class="boot-title">正在研墨</span>
+      <span class="boot-dots">
+        <i class="boot-dot"></i>
+        <i class="boot-dot"></i>
+        <i class="boot-dot"></i>
+        <i class="boot-dot"></i>
+      </span>
+      <span class="boot-sub">墨刻</span>
+    </div>
+  </div>
+  <div id="app" class="app app-booting">
+    <header class="titlebar">
+      <div class="titlebar-left">
+        <div class="brand">
+          <span class="brand-mark no-i18n" title="MocoWord">MOCOWORD</span>
+        </div>
+        <button id="workspace-chip" class="workspace-chip" title="工作区菜单">
+          <svg class="icon"><use href="#i-folder"></use></svg>
+          <span id="workspace-name">未打开工作区</span>
+          <svg class="icon chevron"><use href="#i-chevron"></use></svg>
+        </button>
+      </div>
+      <div class="titlebar-center">
+        <span id="breadcrumb" class="breadcrumb">一个安静的文档资料工作台</span>
+      </div>
+      <div class="titlebar-actions">
+        <button id="btn-sidebar" class="icon-btn" title="切换文件栏（Ctrl+Shift+B）" aria-label="切换文件栏">
+          <svg class="icon"><use href="#i-sidebar"></use></svg>
+        </button>
+        <button id="btn-search-global" class="icon-btn" title="全工作区搜索（Ctrl+Shift+F）" aria-label="全工作区搜索">
+          <svg class="icon"><use href="#i-search"></use></svg>
+        </button>
+        <button id="btn-focus" class="icon-btn" title="专注模式（F10）" aria-label="专注模式">
+          <svg class="icon"><use href="#i-focus"></use></svg>
+        </button>
+        <button id="btn-export" class="icon-btn" title="导出文档集" aria-label="导出">
+          <svg class="icon"><use href="#i-export"></use></svg>
+        </button>
+        <button id="btn-theme" class="icon-btn" title="切换主题" aria-label="切换主题">
+          <svg class="icon"><use href="#i-moon"></use></svg>
+        </button>
+        <button id="btn-appearance" class="icon-btn" title="外观与设置" aria-label="外观与设置">
+          <svg class="icon"><use href="#i-sliders"></use></svg>
+        </button>
+        <button id="btn-inspector" class="icon-btn" title="打开资料坞（Ctrl+Shift+L）" aria-label="打开资料坞">
+          <svg class="icon"><use href="#i-panel"></use></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="shell">
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-head">
+          <div class="ws-meta">
+            <span class="ws-kicker">工作区</span>
+            <strong id="sidebar-workspace">未打开</strong>
+          </div>
+          <button id="btn-new-doc" class="icon-btn accent-btn" title="新建文档（Ctrl+N）" aria-label="新建文档">
+            <svg class="icon"><use href="#i-plus"></use></svg>
+          </button>
+        </div>
+
+        <div class="side-tabs" id="side-tabs">
+          <button class="side-tab active" data-side="files">文件列表</button>
+          <button class="side-tab" data-side="chapters">章节</button>
+          <button class="side-tab" data-side="search">检索</button>
+        </div>
+
+        <section id="side-files" class="side-panel">
+          <div class="tree-toolbar">
+            <button id="btn-new-chapter" class="mini-btn">新建章节</button>
+            <button id="btn-new-folder" class="mini-btn">文件夹</button>
+            <button id="btn-new-volume" class="mini-btn">分卷</button>
+            <button id="btn-refresh" class="icon-btn" title="刷新" aria-label="刷新">
+              <svg class="icon"><use href="#i-refresh"></use></svg>
+            </button>
+          </div>
+          <div class="tree-subbar">
+            <button id="btn-open-trash" class="text-btn" title="浏览、恢复或彻底删除回收站内容">回收站</button>
+            <button id="btn-open-recovery" class="text-btn" title="查看未保存的崩溃恢复草稿">恢复中心</button>
+            <button id="btn-import-docs" class="text-btn import-entry" hidden title="从本机导入 Markdown / TXT 文档到保险箱">导入文档…</button>
+          </div>
+          <div id="file-tree" class="file-tree"></div>
+          <div id="tree-empty" class="panel-empty">
+            <div class="empty-orbit" aria-hidden="true"><svg class="icon"><use href="#i-folder"></use></svg></div>
+            <p>打开一个文件夹，开始写故事。</p>
+            <button id="btn-open-from-tree" class="ghost-btn">打开文件夹</button>
+          </div>
+        </section>
+
+        <section id="side-chapters" class="side-panel" hidden>
+          <div class="chapter-toolbar">
+            <button id="btn-chapter-up" class="mini-btn" title="把选中章节上移一位">↑ 上移</button>
+            <button id="btn-chapter-down" class="mini-btn" title="把选中章节下移一位">↓ 下移</button>
+            <button id="btn-chapter-move" class="mini-btn" title="移动到指定分卷">移到卷…</button>
+            <button id="btn-chapter-rename" class="mini-btn" title="重命名选中章节">重命名</button>
+          </div>
+          <div class="chapter-toolbar chapter-toolbar-sort">
+            <select id="chapter-sort" class="mini-select" title="章节排列方式">
+              <option value="manual">手动顺序</option>
+              <option value="title">按名称</option>
+              <option value="updated">按修改时间</option>
+              <option value="created">按创建时间</option>
+            </select>
+            <button id="btn-chapter-sort-dir" class="mini-btn" title="切换正序 / 倒序">↑ 正序</button>
+            <span id="chapter-count" class="chapter-count"></span>
+          </div>
+          <div id="chapter-list" class="chapter-list"></div>
+          <div id="chapter-empty" class="panel-empty" hidden>
+            <div class="empty-orbit">章</div>
+            <p>还没有正文章节。先新建一章，或把已有 Markdown 放进 正文/ 文件夹。</p>
+            <button id="btn-chapter-new" class="ghost-btn">新建章节</button>
+          </div>
+        </section>
+
+        <section id="side-search" class="side-panel" hidden>
+          <div class="search-box">
+            <svg class="icon search-icon"><use href="#i-search"></use></svg>
+            <input id="search-input" type="search" placeholder="搜索正文、资料、便签…" autocomplete="off" spellcheck="false">
+            <button id="search-clear" class="icon-btn tiny" title="清空" aria-label="清空搜索">×</button>
+          </div>
+          <div class="search-options">
+            <label class="check"><input type="checkbox" id="search-case"> 区分大小写</label>
+            <label class="check"><input type="checkbox" id="search-word"> 全词</label>
+            <label class="check"><input type="checkbox" id="search-regex"> 正则</label>
+            <select id="search-scope" title="搜索范围">
+              <option value="all">全部</option>
+              <option value="chapters">正文</option>
+              <option value="research">资料</option>
+              <option value="notes">便签</option>
+            </select>
+          </div>
+          <div id="search-meta" class="search-meta"></div>
+          <div id="search-results" class="search-results"></div>
+          <button id="search-more" class="wide-btn" hidden>加载更多</button>
+        </section>
+
+        <div class="sidebar-foot">
+          <button id="btn-note" class="note-btn" title="新建灵感便签（Ctrl+Alt+N）">
+            <span class="note-mark">✎</span>
+            <span>灵感便签</span>
+          </button>
+        </div>
+      </aside>
+
+      <section class="stage">
+        <div id="tabbar" class="tabbar"></div>
+
+        <div class="docbar">
+          <div class="docbar-left">
+            <span id="doc-type-badge" class="badge">未打开</span>
+            <span id="doc-path" class="doc-path">选择一篇文档</span>
+          </div>
+          <div class="docbar-actions">
+            <div id="format-tools" class="format-tools">
+              <button id="fmt-bold" class="icon-btn fmt-btn" title="粗体（Ctrl+B）" aria-label="粗体"><b>B</b></button>
+              <button id="fmt-italic" class="icon-btn fmt-btn" title="斜体（Ctrl+I）" aria-label="斜体"><i>I</i></button>
+              <button id="fmt-underline" class="icon-btn fmt-btn" title="下划线（Ctrl+U）" aria-label="下划线"><u>U</u></button>
+              <button id="fmt-strike" class="icon-btn fmt-btn" title="删除线（Ctrl+Shift+X）" aria-label="删除线"><s>S</s></button>
+              <button id="fmt-code" class="icon-btn fmt-btn" title="行内代码（Ctrl+E）" aria-label="行内代码">&lt;/&gt;</button>
+              <span class="divider-v"></span>
+              <button id="fmt-align" class="icon-btn fmt-btn" title="段落对齐" aria-label="段落对齐" aria-haspopup="menu"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg></button>
+              <span class="divider-v"></span>
+              <button id="fmt-color" class="icon-btn fmt-btn fmt-color-btn" title="文字颜色" aria-label="文字颜色">A<i class="fmt-color-dot"></i></button>
+              <button id="fmt-highlight" class="icon-btn fmt-btn fmt-color-btn fmt-highlight-btn" title="高亮" aria-label="高亮">H<i class="fmt-color-dot fmt-highlight-dot"></i></button>
+              <input id="fmt-font" class="fmt-input" list="fmt-font-list" placeholder="默认字体" title="字体" aria-label="字体" autocomplete="off">
+              <datalist id="fmt-font-list"></datalist>
+              <input id="fmt-size" class="fmt-input fmt-size-input" list="fmt-size-list" placeholder="默认字号" title="字号" aria-label="字号" autocomplete="off" inputmode="numeric">
+              <datalist id="fmt-size-list"></datalist>
+              <button id="fmt-clear" class="text-btn fmt-clear" title="清除格式（保留链接与批注）" aria-label="清除格式">清除</button>
+              <button id="fmt-h2" class="icon-btn fmt-btn" title="切换标题" aria-label="标题">H</button>
+              <button id="fmt-quote" class="icon-btn fmt-btn" title="插入中文引号" aria-label="引号">“”</button>
+              <button id="fmt-divider" class="icon-btn fmt-btn" title="插入分隔线" aria-label="分隔线">—</button>
+              <button id="btn-insert-image" class="icon-btn fmt-btn" title="插入图片" aria-label="插入图片">图</button>
+              <button id="btn-appearance-doc" class="icon-btn fmt-btn" title="字体、字号与文字颜色" aria-label="外观设置">Aa</button>
+            </div>
+            <button id="btn-format-toggle" class="icon-btn fmt-toggle" type="button" title="收起格式工具栏" aria-label="收起格式工具栏" aria-expanded="true">
+              <svg class="icon"><use href="#i-panel"></use></svg>
+            </button>
+            <span class="divider-v"></span>
+            <button id="btn-annotation-mode" class="text-btn anno-toggle" title="批注模式：显示朱砂批注标记，点击标记打开批注小窗" aria-label="批注模式">批注<span id="annotation-count" class="anno-count" hidden></span></button>
+            <label class="fmt-switch" title="显示 Markdown 标记（不会隐藏正文标点）">
+              <input id="set-show-symbols" type="checkbox">
+              <span>符号</span>
+            </label>
+            <label class="fmt-switch" title="显示原始 Markdown / HTML 源码">
+              <input id="set-source-mode" type="checkbox">
+              <span>源码</span>
+            </label>
+            <button id="btn-preview" class="text-btn">预览</button>
+            <button id="btn-reader" class="text-btn">阅读</button>
+            <button id="btn-versions" class="text-btn">版本</button>
+            <button id="btn-more-doc" class="icon-btn" title="更多文档操作" aria-label="更多文档操作">⋯</button>
+          </div>
+        </div>
+
+        <div class="editor-wrap">
+          <div id="editor-host" class="editor-host"></div>
+          <div id="editor-empty" class="editor-empty">
+            <span class="brand-wordmark empty-wordmark no-i18n" title="MocoWord">MOCOWORD</span>
+            <h2>把故事写进安静里</h2>
+            <p>从左侧选择一篇文档，或新建一篇。</p>
+            <button id="btn-empty-new" class="primary-btn">新建文档</button>
+          </div>
+          <div id="vault-lock-screen" class="lock-screen" hidden>
+            <div class="lock-card">
+              <div class="lock-mark"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg></div>
+              <h2>保险箱已锁定</h2>
+              <p id="lock-reason">为了安全，内容已隐藏。</p>
+              <button id="btn-unlock" class="primary-btn">输入密码解锁</button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="statusbar">
+          <div class="status-left">
+            <span id="status-position">第 1 行 · 第 1 列</span>
+            <span id="status-count">0 字</span>
+            <span id="status-save" class="save-status">未打开</span>
+          </div>
+          <div class="status-right">
+            <span id="status-encoding">UTF-8</span>
+            <span id="status-language">Markdown</span>
+            <span id="status-security" class="security-pill">本地</span>
+          </div>
+        </footer>
+      </section>
+
+      <aside id="inspector" class="inspector">
+        <div class="inspector-head">
+          <div class="inspector-tabs" id="inspector-tabs">
+            <button data-inspector="library" class="active">资料</button>
+            <button data-inspector="notes">便签</button>
+            <button data-inspector="outline">大纲</button>
+            <button data-inspector="appearance">外观</button>
+            <button data-inspector="associations">打开方式</button>
+            <button data-inspector="security">安全</button>
+          </div>
+          <button id="btn-close-inspector" class="icon-btn" title="收起资料坞" aria-label="收起资料坞">×</button>
+        </div>
+
+        <div class="inspector-body">
+          <section id="insp-library" class="inspector-panel">
+            <div id="term-editor" class="term-editor" hidden>
+              <div class="term-editor-head">
+                <span class="panel-kicker">词条调整</span>
+                <span id="term-editor-saved" class="term-editor-saved"></span>
+                <button id="btn-term-editor-close" class="icon-btn tiny" type="button" title="关闭词条调整" aria-label="关闭词条调整">×</button>
+              </div>
+              <div class="form-field">
+                <label for="term-editor-name">名称</label>
+                <input id="term-editor-name" type="text" maxlength="200" placeholder="词条名称" autocomplete="off">
+              </div>
+              <div class="term-editor-row">
+                <div class="form-field">
+                  <label for="term-editor-type">类型</label>
+                  <select id="term-editor-type"></select>
+                </div>
+                <div class="form-field">
+                  <label for="term-editor-aliases">别名</label>
+                  <input id="term-editor-aliases" type="text" placeholder="别名，用逗号分隔" autocomplete="off">
+                </div>
+              </div>
+              <div class="form-field">
+                <label for="term-editor-tags">标签</label>
+                <input id="term-editor-tags" type="text" placeholder="标签，用逗号分隔" autocomplete="off">
+              </div>
+              <div class="form-field">
+                <label for="term-editor-desc">描述 / 设定</label>
+                <textarea id="term-editor-desc" rows="2" placeholder="人物小传、物品设定、使用注意……"></textarea>
+              </div>
+              <div class="term-editor-scope">
+                <span class="term-scope-title">归属范围</span>
+                <div id="term-editor-scopes" class="term-scope-options">
+                  <label class="term-scope-option" data-scope="document">
+                    <input type="radio" name="term-scope" value="document">
+                    <span class="term-scope-label">本文档术语</span>
+                    <span class="term-scope-name no-i18n" id="term-scope-document-name"></span>
+                  </label>
+                  <label class="term-scope-option" data-scope="volume">
+                    <input type="radio" name="term-scope" value="volume">
+                    <span class="term-scope-label">本卷宗术语</span>
+                    <span class="term-scope-name no-i18n" id="term-scope-volume-name"></span>
+                  </label>
+                  <label class="term-scope-option" data-scope="workspace">
+                    <input type="radio" name="term-scope" value="workspace">
+                    <span class="term-scope-label">本工作区术语</span>
+                    <span class="term-scope-name no-i18n" id="term-scope-workspace-name"></span>
+                  </label>
+                </div>
+              </div>
+              <div id="term-editor-error" class="form-error"></div>
+              <div class="term-editor-actions">
+                <button id="btn-term-editor-insert" class="mini-btn" type="button">插入</button>
+                <button id="btn-term-editor-occ" class="mini-btn" type="button">出现位置</button>
+                <button id="btn-term-editor-save" class="mini-btn" type="button">保存</button>
+              </div>
+            </div>
+            <div class="library-head">
+              <div class="library-title-row">
+                <span class="panel-kicker">资料库</span>
+                <div class="library-head-actions">
+                  <button id="btn-new-research" class="mini-btn">＋ 资料文档</button>
+                  <button id="btn-bind-volume" class="mini-btn" title="把资料文档绑定到分卷">分卷绑定</button>
+                </div>
+              </div>
+              <div id="research-tabs" class="research-tabs"></div>
+            </div>
+            <div class="library-mode">
+              <button data-libmode="dictionary" class="active">全局词典</button>
+              <button data-libmode="chapters">按章查看</button>
+              <button data-libmode="notes" class="lib-note-tab">便签回链</button>
+            </div>
+            <div class="library-search-row">
+              <input id="library-search" type="search" placeholder="搜索名字、别名、描述…" autocomplete="off">
+              <select id="library-type-filter" title="按类型筛选">
+                <option value="">全部类型</option>
+              </select>
+            </div>
+            <div id="insert-target" class="insert-target">插入到：未打开文档</div>
+            <div id="library-list" class="library-list"></div>
+            <div class="library-footer">
+              <button id="btn-add-term" class="wide-btn">＋ 新建词条 / 短语</button>
+              <button id="btn-merge-terms" class="wide-btn subtle" disabled>合并选中词条</button>
+            </div>
+          </section>
+
+          <section id="insp-notes" class="inspector-panel" hidden>
+            <div class="notes-head">
+              <div class="panel-title-row">
+                <span class="panel-kicker">灵感便签</span>
+                <button id="btn-new-note" class="mini-btn accent">＋ 新便签</button>
+              </div>
+              <input id="note-search" type="search" placeholder="搜索便签标题、正文、标签…" autocomplete="off">
+            </div>
+            <div id="notes-list" class="notes-list"></div>
+            <div id="note-editor" class="note-editor" hidden>
+              <div class="note-editor-head">
+                <input id="note-title" class="note-title" placeholder="便签标题" maxlength="80">
+                <button id="btn-note-close" class="icon-btn tiny" title="收起">×</button>
+              </div>
+              <div class="note-meta-row">
+                <select id="note-status" title="便签状态">
+                  <option value="inbox">收件箱</option>
+                  <option value="triaged">已整理</option>
+                  <option value="used">已用</option>
+                  <option value="archived">归档</option>
+                  <option value="discarded">废弃</option>
+                </select>
+                <input id="note-tags" placeholder="标签，用逗号分隔" maxlength="120">
+              </div>
+              <div id="note-source" class="note-source"></div>
+              <textarea id="note-body" class="note-body" placeholder="写下这一刻的想法…" spellcheck="false"></textarea>
+              <div class="note-actions">
+                <span id="note-save-status">自动保存</span>
+                <button id="btn-note-delete" class="text-btn danger">删除</button>
+                <button id="btn-note-open" class="text-btn">在主编辑区打开</button>
+              </div>
+            </div>
+          </section>
+
+          <section id="insp-outline" class="inspector-panel" hidden>
+            <div class="panel-title-row">
+              <span class="panel-kicker">当前文档大纲</span>
+              <button id="btn-refresh-outline" class="icon-btn tiny" title="刷新">↻</button>
+            </div>
+            <div id="outline-list" class="outline-list"></div>
+          </section>
+
+          <section id="insp-appearance" class="inspector-panel" hidden>
+            <div class="panel-title-row">
+              <span class="panel-kicker">外观与排版</span>
+              <button id="btn-reset-appearance" class="mini-btn">恢复默认</button>
+            </div>
+
+            <div class="setting-block" id="language-block">
+              <label class="setting-label" for="set-language">界面语言</label>
+              <select id="set-language" class="text-input" autocomplete="off"></select>
+              <div class="form-hint">切换后立即生效，无需重启。文档正文、文档名与词典内容不会被翻译或改动。</div>
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label">主题</label>
+              <div class="theme-grid" id="theme-grid">
+                <button class="theme-card active" data-theme-choice="ink"><span class="theme-swatch ink"></span><span>墨夜</span></button>
+                <button class="theme-card" data-theme-choice="paper"><span class="theme-swatch paper"></span><span>宣纸</span></button>
+                <button class="theme-card" data-theme-choice="teal"><span class="theme-swatch teal"></span><span>青岚</span></button>
+              </div>
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label" for="set-font">正文字体</label>
+              <input id="set-font" class="text-input" list="font-list" autocomplete="off">
+              <datalist id="font-list">
+                <option value="&quot;Noto Serif SC&quot;, &quot;Source Han Serif SC&quot;, &quot;Songti SC&quot;, SimSun, serif">思源宋体 / 宋体</option>
+                <option value="KaiTi, STKaiti, &quot;楷体&quot;, serif">楷体</option>
+                <option value="&quot;Microsoft YaHei&quot;, &quot;PingFang SC&quot;, sans-serif">微软雅黑</option>
+                <option value="DengXian, &quot;等线&quot;, sans-serif">等线</option>
+                <option value="Georgia, Cambria, &quot;Times New Roman&quot;, serif">Georgia</option>
+                <option value="Consolas, &quot;Cascadia Mono&quot;, monospace">Consolas / 等宽</option>
+              </datalist>
+            </div>
+
+            <div class="setting-grid">
+              <label class="range-field">字号 <output id="out-size">17</output> px
+                <input id="set-size" type="range" min="12" max="36" step="1">
+              </label>
+              <label class="range-field">行距 <output id="out-line">1.9</output>
+                <input id="set-line" type="range" min="1.2" max="2.6" step="0.05">
+              </label>
+              <label class="range-field">字距 <output id="out-letter">0.3</output> px
+                <input id="set-letter" type="range" min="-1" max="4" step="0.1">
+              </label>
+              <label class="range-field">段距 <output id="out-gap">8</output> px
+                <input id="set-gap" type="range" min="0" max="40" step="1">
+              </label>
+              <label class="range-field">页宽 <output id="out-width">760</output> px
+                <input id="set-width" type="range" min="480" max="1200" step="10">
+              </label>
+              <label class="range-field">界面缩放 <output id="out-zoom">100</output>%
+                <input id="set-zoom" type="range" min="80" max="160" step="5">
+              </label>
+            </div>
+
+            <div class="setting-block color-row">
+              <label class="color-field">写作区背景 <input id="set-bg" type="color"></label>
+              <label class="color-field">文字颜色 <input id="set-fg" type="color"></label>
+            </div>
+
+            <div class="switch-list">
+              <label class="switch-row"><span>两端对齐</span><input id="set-justify" type="checkbox"></label>
+              <label class="switch-row"><span>打字机滚动</span><input id="set-typewriter" type="checkbox"></label>
+              <label class="switch-row"><span>当前行高亮</span><input id="set-active-line" type="checkbox" checked></label>
+              <label class="switch-row"><span>选中文字显示“近义”按钮</span><input id="set-thesaurus-floating" type="checkbox" checked></label>
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label" for="set-thesaurus-pack">当前近义词词库</label>
+              <select id="set-thesaurus-pack" class="text-input"></select>
+              <div class="tool-actions" style="margin-top:6px">
+                <button id="btn-import-pack" class="mini-btn" type="button">导入词库…</button>
+                <button id="btn-remove-pack" class="mini-btn" type="button">移除当前词库</button>
+              </div>
+              <div id="thesaurus-pack-info" class="form-hint" style="margin-top:6px"></div>
+              <div class="form-hint">内置「墨刻近义词」不可删除；外部词库按 JSON/CSV 导入，只在本地读取。</div>
+            </div>
+
+            <div class="setting-block" id="annotation-style-block">
+              <label class="setting-label">批注样式（朱砂批注）</label>
+              <div class="form-hint">点击正文里的朱砂序号或字间“∧”标记会打开批注小窗；每扇小窗顶部还能单独换字体、文字色与背景色。这里是所有新批注的默认样式，默认比正文小一号、朱砂红字。</div>
+              <div class="form-field" style="margin-top:8px">
+                <label for="set-anno-font">批注默认字体</label>
+                <input id="set-anno-font" class="text-input" list="font-list" autocomplete="off">
+              </div>
+              <div class="setting-grid">
+                <label class="range-field">批注字号 <output id="out-anno-size">82</output>% 正文
+                  <input id="set-anno-size" type="range" min="55" max="140" step="1">
+                </label>
+                <label class="range-field">批注行距 <output id="out-anno-line">1.6</output>
+                  <input id="set-anno-line" type="range" min="1.1" max="2.6" step="0.05">
+                </label>
+                <label class="range-field">批注字距 <output id="out-anno-letter">0</output> px
+                  <input id="set-anno-letter" type="range" min="-1" max="4" step="0.1">
+                </label>
+              </div>
+              <div class="color-row">
+                <label class="color-field">文字颜色 <input id="set-anno-color" type="color"></label>
+                <label class="color-field">背景颜色 <input id="set-anno-bg" type="color"></label>
+              </div>
+              <div class="switch-list" style="border-top:0;padding-top:0">
+                <label class="switch-row"><span>批注斜体</span><input id="set-anno-italic" type="checkbox"></label>
+              </div>
+              <div class="tool-actions" style="margin-top:4px">
+                <button id="btn-anno-color-follow" class="mini-btn" type="button">恢复朱砂默认</button>
+              </div>
+            </div>
+
+            <div class="rule-section">
+              <div class="panel-title-row">
+                <span class="panel-kicker">符号高亮规则</span>
+                <button id="btn-add-rule" class="mini-btn">＋ 规则</button>
+              </div>
+              <p class="hint">引号、括号或任意成对符号内的文字，可以自动换色、换字体。规则即时生效，不改变正文。</p>
+              <div id="rule-list" class="rule-list"></div>
+            </div>
+          </section>
+
+          <section id="insp-associations" class="inspector-panel" hidden>
+            <div class="panel-title-row">
+              <span class="panel-kicker">文件打开方式</span>
+              <span class="badge">Windows</span>
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label">用墨刻打开</label>
+              <div class="switch-list assoc-list" style="border-top:0;margin-bottom:8px">
+                <label class="switch-row assoc-row">
+                  <img class="assoc-icon" src="../assets/file-icons/md.png" alt="">
+                  <span class="assoc-text"><span>Markdown 文档</span><span class="assoc-ext">.md</span></span>
+                  <input id="assoc-md" type="checkbox">
+                </label>
+                <label class="switch-row assoc-row">
+                  <img class="assoc-icon" src="../assets/file-icons/md.png" alt="">
+                  <span class="assoc-text"><span>Markdown（长扩展名）</span><span class="assoc-ext">.markdown</span></span>
+                  <input id="assoc-markdown" type="checkbox">
+                </label>
+                <label class="switch-row assoc-row">
+                  <img class="assoc-icon" src="../assets/file-icons/txt.png" alt="">
+                  <span class="assoc-text"><span>纯文本</span><span class="assoc-ext">.txt</span></span>
+                  <input id="assoc-txt" type="checkbox">
+                </label>
+                <label class="switch-row assoc-row">
+                  <img class="assoc-icon" src="../assets/file-icons/code.png" alt="">
+                  <span class="assoc-text"><span>代码与配置文件</span><span class="assoc-ext">.js .json .css .html .py …</span></span>
+                  <input id="assoc-code" type="checkbox">
+                </label>
+                <label class="switch-row assoc-row">
+                  <img class="assoc-icon" src="../assets/file-icons/doc.png" alt="">
+                  <span class="assoc-text"><span>Word 文档</span><span class="assoc-ext">.docx · 导入</span></span>
+                  <input id="assoc-docx" type="checkbox">
+                </label>
+              </div>
+              <div class="form-hint">Windows 10/11 会保护“默认应用”：这里会先把墨刻注册为可选的打开方式，并在该扩展名没有默认程序时接管默认值。若系统没有立即切换，请在“设置 → 默认应用”里确认。</div>
+              <div class="form-hint">关联只对当前 Windows 用户生效；移动应用文件夹后重新启动一次即可更新路径。</div>
+              <div class="form-hint">PDF 目前只用于导出。</div>
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label">直接打开文件时的资料位置</label>
+              <div class="meta-path-row">
+                <input id="set-meta-path" class="text-input" readonly aria-label="资料缓存位置">
+                <button id="btn-pick-meta-path" class="mini-btn" type="button">选择…</button>
+                <button id="btn-reset-meta-path" class="mini-btn" type="button">默认</button>
+              </div>
+              <div class="form-hint">用“打开方式”打开 txt / md 等文件时，配套资料集中保存在这里，不在你的文档文件夹里生成 .inkwell。修改位置会自动迁移已有资料。</div>
+            </div>
+
+            <button id="btn-open-default-apps" class="wide-btn" type="button">打开 Windows 默认应用设置</button>
+          </section>
+
+          <section id="insp-security" class="inspector-panel" hidden>
+            <div class="panel-title-row">
+              <span class="panel-kicker">工作区与安全</span>
+              <span id="security-type-badge" class="badge">未打开</span>
+            </div>
+            <div id="security-card" class="security-card"></div>
+
+            <div class="setting-block">
+              <label class="setting-label">作者署名</label>
+              <input id="set-author" class="text-input" placeholder="导出时使用，可留空" maxlength="80">
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label">保险箱自动锁定</label>
+              <select id="set-autolock" class="text-input">
+                <option value="0">不自动锁定</option>
+                <option value="5">5 分钟</option>
+                <option value="10">10 分钟</option>
+                <option value="15">15 分钟</option>
+                <option value="30">30 分钟</option>
+                <option value="60">60 分钟</option>
+              </select>
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label">回收站保留</label>
+              <div class="form-row">
+                <div class="form-field" style="margin:0">
+                  <label for="set-trash-days">最多保留天数</label>
+                  <input id="set-trash-days" class="text-input" type="number" min="1" max="3650" step="1">
+                </div>
+                <div class="form-field" style="margin:0">
+                  <label for="set-trash-max">最多记录条数</label>
+                  <input id="set-trash-max" class="text-input" type="number" min="1" max="1000" step="1">
+                </div>
+              </div>
+              <div class="form-hint" style="margin-top:6px">超过上限的旧记录会连同回收站文件一起清理。普通工作区索引在 .inkwell/trash/index.json；保险箱索引加密保存。</div>
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label">备份（可选）保留与提示</label>
+              <div class="form-row">
+                <div class="form-field" style="margin:0">
+                  <label for="set-backup-generations">保留代数</label>
+                  <input id="set-backup-generations" class="text-input" type="number" min="1" max="100" step="1">
+                </div>
+                <div class="form-field" style="margin:0">
+                  <label for="set-backup-reminder">提示阈值（天）</label>
+                  <input id="set-backup-reminder" class="text-input" type="number" min="1" max="365" step="1">
+                </div>
+              </div>
+              <div class="form-hint" style="margin-top:6px">备份完全手动且可选，不是必选步骤；未变化的文件用硬链接复用，删除旧代不会破坏新代。保险箱文件较大时请按硬盘空间自行决定是否备份。</div>
+            </div>
+
+            <div class="setting-block" id="asset-stats-block">
+              <label class="setting-label">图片资产</label>
+              <div id="asset-stats" class="form-hint">尚未统计。</div>
+              <div class="tool-actions" style="margin-top:6px">
+                <button id="btn-asset-refresh" class="mini-btn" type="button">刷新统计</button>
+              </div>
+            </div>
+
+            <div class="switch-list">
+              <label class="switch-row"><span>防截屏保护（Windows）</span><input id="set-content-protection" type="checkbox"></label>
+              <label class="switch-row"><span>失焦时模糊写作区</span><input id="set-blur" type="checkbox"></label>
+              <label class="switch-row"><span>最近列表不显示保险箱</span><input id="set-hide-vault-recents" type="checkbox"></label>
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label" for="set-blur-idle">无操作自动遮挡</label>
+              <select id="set-blur-idle" class="text-input">
+                <option value="0">关闭</option>
+                <option value="1">1 分钟</option>
+                <option value="5">5 分钟</option>
+                <option value="10">10 分钟</option>
+                <option value="15">15 分钟</option>
+                <option value="30">30 分钟</option>
+                <option value="60">60 分钟</option>
+              </select>
+              <div class="form-hint">超过设定时间没有任何键盘或鼠标操作时，自动显示遮挡层。</div>
+            </div>
+
+            <div class="security-actions">
+              <button id="btn-lock-now" class="wide-btn" hidden>立即锁定保险箱</button>
+              <button id="btn-vault-recovery" class="wide-btn" hidden>密码找回设置…</button>
+              <button id="btn-vault-files" class="wide-btn" hidden>保险箱文件…</button>
+              <button id="btn-security-import" class="wide-btn" hidden>导入外部文档…</button>
+              <button id="btn-backup" class="wide-btn">备份工作区…</button>
+              <button id="btn-backup-panel" class="wide-btn">备份与恢复…</button>
+              <button id="btn-security-trash" class="wide-btn">打开回收站…</button>
+              <button id="btn-security-recovery" class="wide-btn">打开恢复中心…</button>
+              <button id="btn-export-book" class="wide-btn">导出整本书…</button>
+              <button id="btn-reveal" class="wide-btn subtle">打开工作区文件夹</button>
+              <button id="btn-close-workspace" class="wide-btn danger-subtle">关闭当前工作区</button>
+            </div>
+
+            <div class="security-note">
+              <strong>安全说明</strong>
+              <p>普通文件夹无法阻止其它程序读取；只有加密保险箱提供静态加密。保险箱解锁后，正文会出现在内存和屏幕上，请使用自动锁定、失焦模糊与防截屏降低风险。</p>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="welcome" class="welcome">
+    <div class="welcome-bg"></div>
+    <div class="welcome-inner">
+      <label class="welcome-language">
+        <span class="welcome-language-label" aria-hidden="true"><svg class="icon"><use href="#i-globe"></use></svg></span>
+        <select id="welcome-language" class="welcome-language-select" autocomplete="off" aria-label="界面语言"></select>
+      </label>
+      <div class="welcome-brand">
+        <span class="brand-wordmark no-i18n" title="MocoWord">MOCOWORD</span>
+        <h1>把故事，写在安静里。</h1>
+        <p>文档与资料分离的本地写作台 · 多文共享资料库</p>
+        <p class="welcome-subline">——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。</p>
+      </div>
+
+      <div class="welcome-actions">
+        <button id="welcome-open" class="welcome-action primary">
+          <svg class="icon"><use href="#i-folder"></use></svg>
+          <span><strong>打开文件夹</strong><small>已有文档或普通工作区</small></span>
+        </button>
+        <button id="welcome-new-doc" class="welcome-action">
+          <svg class="icon"><use href="#i-file"></use></svg>
+          <span><strong>新建文档</strong><small>选择位置后开始书写</small></span>
+        </button>
+        <button id="welcome-new" class="welcome-action">
+          <svg class="icon"><use href="#i-plus"></use></svg>
+          <span><strong>新建工作区</strong><small>从一页扉页开始</small></span>
+        </button>
+        <button id="welcome-vault" class="welcome-action">
+          <svg class="icon"><use href="#i-lock"></use></svg>
+          <span><strong>新建保险箱</strong><small>加密文档或个人文件保险箱</small></span>
+        </button>
+      </div>
+
+      <div class="welcome-secondary">
+        <button id="welcome-restore" class="ghost-btn">恢复备份…</button>
+        <button id="welcome-about" class="ghost-btn">功能蓝图</button>
+      </div>
+
+      <div id="welcome-recents" class="welcome-recents">
+        <div class="recent-head"><span>最近打开</span><button id="welcome-clear-recents" class="text-btn">清除</button></div>
+        <div id="welcome-recent-list" class="recent-list"></div>
+      </div>
+
+      <div class="welcome-features">
+        <div><span class="feature-mark">01</span><strong>符号高亮</strong><p>引号之内自动换色换字体，规则可改。</p></div>
+        <div><span class="feature-mark">02</span><strong>资料库</strong><p>右键存档术语，右侧一点插入正文。</p></div>
+        <div><span class="feature-mark">03</span><strong>本地安全</strong><p>无账户、无云端；保险箱加密保存。</p></div>
+      </div>
+      <div class="welcome-foot" id="welcome-foot">墨刻 · 本地优先 · 你的文字只属于你</div>
+    </div>
+  </div>
+
+  <div id="reader" class="reader" hidden>
+    <aside class="reader-toc" id="reader-toc">
+      <div class="reader-toc-head">
+        <div class="reader-book-name" id="reader-book-name"></div>
+        <button id="reader-close-toc" class="icon-btn reader-x" type="button" title="隐藏目录" aria-label="隐藏目录">‹</button>
+      </div>
+      <input id="reader-search" class="reader-search" type="search" placeholder="搜索章节名或标题…" autocomplete="off">
+      <div id="reader-toc-list" class="reader-toc-list"></div>
+      <div class="reader-toc-foot">
+        <div class="reader-pref-row">
+          <span>显示模式</span>
+          <div class="reader-pref-btns">
+            <button id="reader-light" class="reader-pref-btn" type="button">浅色</button>
+            <button id="reader-dark" class="reader-pref-btn" type="button">深色</button>
+          </div>
+        </div>
+        <div class="reader-pref-row">
+          <span>正文字号</span>
+          <div class="reader-pref-btns">
+            <button id="reader-smaller" class="reader-pref-btn" type="button" title="缩小字号">A−</button>
+            <span id="reader-size-out" class="reader-size-out"></span>
+            <button id="reader-bigger" class="reader-pref-btn" type="button" title="放大字号">A+</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <main class="reader-main">
+      <div class="reader-toolbar">
+        <button id="reader-toc-toggle" class="reader-tool-btn" type="button">目录</button>
+        <button id="reader-prev" class="reader-tool-btn" type="button">上一章</button>
+        <button id="reader-next" class="reader-tool-btn" type="button">下一章</button>
+        <span id="reader-current-title" class="reader-current-title"></span>
+        <span class="reader-toolbar-spacer"></span>
+        <button id="reader-close" class="icon-btn reader-x" type="button" title="关闭阅读模式">×</button>
+      </div>
+      <article id="reader-content" class="reader-content" data-raw-html="1" tabindex="-1"></article>
+      <button id="reader-prev-zone" class="reader-edge reader-edge-prev" type="button" aria-label="上一章" title="上一章"><span>‹</span></button>
+      <button id="reader-next-zone" class="reader-edge reader-edge-next" type="button" aria-label="下一章" title="下一章"><span>›</span></button>
+    </main>
+  </div>
+
+  <div id="privacy-shield" class="privacy-shield" hidden>
+    <div class="privacy-card">
+      <span class="brand-wordmark privacy-wordmark no-i18n" title="MocoWord">MOCOWORD</span>
+      <h2>写作区已暂时隐藏</h2>
+      <p>窗口失去焦点或长时间无操作时自动遮挡。</p>
+      <button id="btn-privacy-return" class="primary-btn">回到写作</button>
+    </div>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root"></div>
+  <div id="fmt-popover" class="fmt-popover" hidden></div>
+  <div id="context-menu" class="context-menu" hidden></div>
+  <div id="thesaurus-pill" class="thesaurus-pill" hidden>
+    <button id="thesaurus-pill-syn" class="thesaurus-pill-btn" type="button" title="近义词 / 成语推荐">
+      <span class="thesaurus-spark">✦</span> 近义
+    </button>
+    <button id="thesaurus-pill-phrase" class="thesaurus-pill-btn" type="button" title="存入常用词句">存常用词</button>
+    <button id="thesaurus-pill-archive" class="thesaurus-pill-btn" type="button" title="存档术语到资料文档">存入资料库</button>
+  </div>
+  <div id="thesaurus-popover" class="thesaurus-popover" hidden></div>
+  <div id="annotation-popover" class="anno-pop" hidden></div>
+  <div id="annotation-picker" class="anno-picker" hidden></div>
+
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.2 4.2"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.6 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.6-4-9s1.4-6.5 4-9Z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3.2"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3 3.7"/><path d="M6.3 6.8A17 17 0 0 0 2.5 12S6 18 12 18a9.7 9.7 0 0 0 4-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><path d="M8 3H4v4M16 3h4v4M8 21H4v-4M16 21h4v-4"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.7"/><path d="M20 4v7h-7"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/><circle cx="12" cy="15" r="1.2"/></symbol>
+<symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 9 5 5 5-5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5V21.5"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 3h14v18l-7-4-7 4z"/><path d="M9 8h6M9 12h6"/></symbol>
+  </svg>
+
+  <script src="../locales/locales.js"></script>
+  <script src="../shared/i18n.js"></script>
+  <script src="../shared/annotations.js"></script>
+  <script src="../shared/rich-text.js"></script>
+  <script src="../shared/text-tools.js"></script>
+  <script src="../shared/image-refs.js"></script>
+  <script src="../shared/names/zh.js"></script>
+  <script src="../shared/names/ja.js"></script>
+  <script src="../shared/names/ko.js"></script>
+  <script src="../shared/names/en.js"></script>
+  <script src="../shared/names/fr.js"></script>
+  <script src="../shared/names/de.js"></script>
+  <script src="../shared/names/es.js"></script>
+  <script src="../shared/names/pt.js"></script>
+  <script src="../shared/names/ru.js"></script>
+  <script src="../shared/names/it.js"></script>
+  <script src="../shared/names/blocklist.js"></script>
+  <script src="../shared/names/zh-hant.js"></script>
+  <script src="../shared/namegen.js"></script>
+  <script src="editor.bundle.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

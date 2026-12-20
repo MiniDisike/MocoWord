@@ -1,0 +1,248 @@
+
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else {
+    root.InkNamePacks = root.InkNamePacks || {};
+    root.InkNamePacks.ja = factory();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const A = ['modern', 'classic', 'literary'];
+  const MC = ['modern', 'classic'];
+  const ML = ['modern', 'literary'];
+  const CL = ['classic', 'literary'];
+  const M = ['modern'];
+  const C = ['classic'];
+  const L = ['literary'];
+
+  const g = (n, kana, romaji, gd, s, zh, en) => ({ n, kana, romaji, g: gd, s, zh, en });
+  const sn = (n, kana, romaji, s, zh, en) => ({ n, kana, romaji, s, zh, en });
+  const m = (n, r, zh, en, s) => ({ n, r, zh, en, s });
+
+  const surnames = [
+    sn('佐藤', 'さとう', 'Satō', A, '源自藤原氏分支，为日本常见姓氏。', 'A branch of the Fujiwara clan; one of Japan\'s most common surnames.'),
+    sn('鈴木', 'すずき', 'Suzuki', A, '源于熊野的铃木氏，与神社祭祀有关。', 'From the Suzuki family of Kumano, linked to shrine ritual.'),
+    sn('高橋', 'たかはし', 'Takahashi', A, '高处的桥，喻连接与通达。', 'Tall bridge; a name of connection.'),
+    sn('田中', 'たなか', 'Tanaka', A, '稻田中央。', 'Middle of the rice field.'),
+    sn('渡辺', 'わたなべ', 'Watanabe', A, '渡口；连接两岸之地。', 'Ferry crossing.'),
+    sn('伊藤', 'いとう', 'Itō', A, '伊势的藤原氏分支。', 'Fujiwara branch of Ise.'),
+    sn('山本', 'やまもと', 'Yamamoto', A, '山脚之地。', 'At the foot of the mountain.'),
+    sn('中村', 'なかむら', 'Nakamura', A, '中央的村庄。', 'Central village.'),
+    sn('小林', 'こばやし', 'Kobayashi', A, '小树林。', 'Small grove.'),
+    sn('加藤', 'かとう', 'Katō', A, '加贺的藤原氏分支。', 'Fujiwara branch of Kaga.'),
+    sn('吉田', 'よしだ', 'Yoshida', A, '吉祥的田地。', 'Lucky rice field.'),
+    sn('山田', 'やまだ', 'Yamada', A, '山间的田地。', 'Mountain rice field.'),
+    sn('佐々木', 'ささき', 'Sasaki', A, '源自近江佐佐木氏。', 'From the Sasaki clan of Ōmi.'),
+    sn('山口', 'やまぐち', 'Yamaguchi', A, '山间的入口。', 'Mountain pass.'),
+    sn('松本', 'まつもと', 'Matsumoto', A, '松树脚下。', 'At the foot of the pines.'),
+    sn('井上', 'いのうえ', 'Inoue', A, '井的上方。', 'Above the well.'),
+    sn('木村', 'きむら', 'Kimura', A, '树木环绕的村庄。', 'Tree village.'),
+    sn('林', 'はやし', 'Hayashi', A, '树林。', 'Woods.'),
+    sn('斎藤', 'さいとう', 'Saitō', A, '源自藤原氏，与斋戒、祭祀有关。', 'Fujiwara branch linked to ritual purity.'),
+    sn('清水', 'しみず', 'Shimizu', A, '清澈的泉水。', 'Clear spring.'),
+    sn('山崎', 'やまざき', 'Yamazaki', A, '山的岬角。', 'Mountain cape.'),
+    sn('森', 'もり', 'Mori', A, '森林。', 'Forest.'),
+    sn('阿部', 'あべ', 'Abe', A, '源自古代阿部氏。', 'From the ancient Abe clan.'),
+    sn('池田', 'いけだ', 'Ikeda', A, '池塘边的田地。', 'Pond rice field.'),
+    sn('橋本', 'はしもと', 'Hashimoto', A, '桥头。', 'At the foot of the bridge.'),
+    sn('石川', 'いしかわ', 'Ishikawa', A, '石与河。', 'Stone river.'),
+    sn('中島', 'なかじま', 'Nakajima', A, '水中的岛屿。', 'Middle island.'),
+    sn('前田', 'まえだ', 'Maeda', A, '前方的田地。', 'Front rice field.'),
+    sn('小川', 'おがわ', 'Ogawa', A, '小河。', 'Little river.'),
+    sn('藤田', 'ふじた', 'Fujita', A, '紫藤田。', 'Wisteria field.'),
+    sn('岡田', 'おかだ', 'Okada', A, '山坡上的田地。', 'Hill rice field.'),
+    sn('長谷川', 'はせがわ', 'Hasegawa', A, '长长的谷河。', 'Long valley river.'),
+    sn('村上', 'むらかみ', 'Murakami', A, '村中上游。', 'Upper village.'),
+    sn('近藤', 'こんどう', 'Kondō', A, '藤原氏近枝。', 'Close branch of the Fujiwara.'),
+    sn('石井', 'いしい', 'Ishii', A, '石井。', 'Stone well.'),
+    sn('遠藤', 'えんどう', 'Endō', A, '藤原氏远枝。', 'Distant branch of the Fujiwara.'),
+    sn('青木', 'あおき', 'Aoki', A, '青翠的树木。', 'Green tree.'),
+    sn('藤本', 'ふじもと', 'Fujimoto', A, '紫藤脚下。', 'At the foot of the wisteria.'),
+    sn('福田', 'ふくだ', 'Fukuda', A, '福运之田。', 'Lucky rice field.'),
+    sn('三浦', 'みうら', 'Miura', A, '三处海湾。', 'Three bays.'),
+    sn('岡本', 'おかもと', 'Okamoto', A, '山丘脚下。', 'At the foot of the hill.'),
+    sn('松田', 'まつだ', 'Matsuda', A, '松林旁的田地。', 'Pine rice field.'),
+    sn('中川', 'なかがわ', 'Nakagawa', A, '中间的河流。', 'Middle river.'),
+    sn('中野', 'なかの', 'Nakano', A, '中央的原野。', 'Middle field.'),
+    sn('原', 'はら', 'Hara', A, '开阔的原野。', 'Plain; open field.'),
+    sn('小野', 'おの', 'Ono', A, '小小的原野。', 'Small field.'),
+    sn('竹内', 'たけうち', 'Takeuchi', A, '竹林之中。', 'Inside the bamboo grove.'),
+    sn('石田', 'いしだ', 'Ishida', A, '石间的田地。', 'Stone rice field.'),
+    sn('上田', 'うえだ', 'Ueda', A, '高处的田地。', 'Upper rice field.'),
+    sn('森田', 'もりた', 'Morita', A, '森林边的田地。', 'Forest rice field.'),
+    sn('原田', 'はらだ', 'Harada', A, '原野上的田地。', 'Plain rice field.'),
+    sn('柴田', 'しばた', 'Shibata', A, '柴草丛生的田地。', 'Brushwood field.'),
+    
+    sn('藤原', 'ふじわら', 'Fujiwara', CL, '日本古代贵族姓氏，藤原氏。', 'Fujiwara: an ancient noble clan.'),
+    sn('橘', 'たちばな', 'Tachibana', CL, '古代贵族姓氏，亦指橘树。', 'An ancient noble clan; also the mandarin orange tree.'),
+    sn('望月', 'もちづき', 'Mochizuki', CL, '望月，即满月。', 'Full moon.'),
+    sn('星野', 'ほしの', 'Hoshino', ML, '星之原野。', 'Starry field.'),
+    sn('若林', 'わかばやし', 'Wakabayashi', ML, '新绿初生的树林。', 'Young woods.'),
+    sn('白石', 'しらいし', 'Shiraishi', ML, '洁白的石头。', 'White stone.'),
+    sn('月岡', 'つきおか', 'Tsukioka', CL, '月下之丘。', 'Moonlit hill.'),
+    sn('白鳥', 'しらとり', 'Shiratori', CL, '白色的鸟，天鹅。', 'White bird; swan.'),
+  ];
+
+  const given = [
+    
+    g('悠真', 'ゆうま', 'Yūma', 'm', ML, '从容悠远、真诚笃实。', 'calm and unhurried; sincere.'),
+    g('陽翔', 'はると', 'Haruto', 'm', ML, '如阳光般明朗，展翅高翔。', 'sunny and soaring.'),
+    g('蓮', 'れん', 'Ren', 'm', ML, '莲花；清净而不染。', 'lotus; pure and unstained.'),
+    g('湊', 'みなと', 'Minato', 'm', ML, '港湾；包容安稳。', 'harbor; safe and welcoming.'),
+    g('大和', 'やまと', 'Yamato', 'm', MC, '宽广和谐。', 'great harmony.'),
+    g('颯太', 'そうた', 'Sōta', 'm', ML, '风声飒爽，爽朗大气。', 'crisp as the wind; bright and open.'),
+    g('健太', 'けんた', 'Kenta', 'm', MC, '健康强壮、爽朗大方。', 'healthy and hearty.'),
+    g('翔太', 'しょうた', 'Shōta', 'm', MC, '展翅高飞、开朗大方。', 'soaring and cheerful.'),
+    g('拓海', 'たくみ', 'Takumi', 'm', ML, '开拓如海，胸襟宽广。', 'pioneering and broad as the sea.'),
+    g('直樹', 'なおき', 'Naoki', 'm', MC, '正直如树，挺拔可靠。', 'upright and steadfast as a tree.'),
+    g('和也', 'かずや', 'Kazuya', 'm', MC, '温和谦让、平易近人。', 'gentle and harmonious.'),
+    g('修司', 'しゅうじ', 'Shūji', 'm', CL, '修身律己、严谨可靠。', 'disciplined and dependable.'),
+    g('誠', 'まこと', 'Makoto', 'm', A, '真诚、诚实。', 'sincerity and truth.'),
+    g('清志', 'きよし', 'Kiyoshi', 'm', MC, '清正有志。', 'pure-hearted and aspiring.'),
+    g('智也', 'ともや', 'Tomoya', 'm', MC, '聪慧明理。', 'wise and reasonable.'),
+    g('悠斗', 'ゆうと', 'Yūto', 'm', ML, '从容自在、志存高远。', 'calm and far-reaching.'),
+    g('陽斗', 'はると', 'Haruto', 'm', ML, '阳光明朗、志向高远。', 'sunny and ambitious.'),
+    g('陸', 'りく', 'Riku', 'm', ML, '大地；踏实稳健。', 'land; grounded and steady.'),
+    g('海斗', 'かいと', 'Kaito', 'm', ML, '如海般开阔，志向远大。', 'wide as the sea; ambitious.'),
+    g('凪', 'なぎ', 'Nagi', 'm', ML, '风平浪静；沉静温柔。', 'calm; still and gentle.'),
+    g('律', 'りつ', 'Ritsu', 'm', ML, '自律、有节律。', 'discipline and rhythm.'),
+    g('圭', 'けい', 'Kei', 'm', CL, '美玉；端方正直。', 'a fine gem; upright.'),
+    g('雅紀', 'まさき', 'Masaki', 'm', CL, '温文尔雅、重情守礼。', 'refined and principled.'),
+    g('亮介', 'りょうすけ', 'Ryōsuke', 'm', MC, '明亮开朗、乐于助人。', 'bright and helpful.'),
+    g('直人', 'なおと', 'Naoto', 'm', MC, '正直坦率。', 'honest and straightforward.'),
+    g('慎司', 'しんじ', 'Shinji', 'm', CL, '谨慎自持、可靠稳重。', 'prudent and reliable.'),
+    g('一郎', 'いちろう', 'Ichirō', 'm', CL, '长子；开创与担当。', 'first son; a pioneer.'),
+    g('透', 'とおる', 'Tōru', 'm', CL, '清澈通透。', 'clear and transparent.'),
+    g('司', 'つかさ', 'Tsukasa', 'm', CL, '掌管、有责任感。', 'steward; responsible.'),
+    g('俊介', 'しゅんすけ', 'Shunsuke', 'm', MC, '才俊出众、乐于助人。', 'talented and helpful.'),
+    g('浩司', 'こうじ', 'Kōji', 'm', MC, '胸怀宽广、稳重可靠。', 'broad-minded and reliable.'),
+    g('宗介', 'そうすけ', 'Sōsuke', 'm', ML, '持守本心、乐于助人。', 'principled and helpful.'),
+    g('春樹', 'はるき', 'Haruki', 'm', ML, '春日之树；温润蓬勃。', 'spring tree; warm and thriving.'),
+    g('秋人', 'あきと', 'Akito', 'm', ML, '秋日之人；沉静清朗。', 'autumn person; calm and clear.'),
+    g('颯真', 'そうま', 'Sōma', 'm', ML, '飒爽真诚。', 'brisk and sincere.'),
+    
+    g('陽菜', 'ひな', 'Hina', 'f', ML, '阳光与嫩菜；温暖有生机。', 'sunlight and greens; warm and lively.'),
+    g('結衣', 'ゆい', 'Yui', 'f', ML, '系结衣缘；温柔相系。', 'binding ties; gentle connection.'),
+    g('芽衣', 'めい', 'Mei', 'f', ML, '新芽；清新而充满希望。', 'sprout; fresh and hopeful.'),
+    g('凛', 'りん', 'Rin', 'f', ML, '凛然有致、清冷坚定。', 'dignified and cool.'),
+    g('美咲', 'みさき', 'Misaki', 'f', MC, '美丽绽放。', 'beautifully blooming.'),
+    g('咲良', 'さくら', 'Sakura', 'f', ML, '美好绽放。', 'blooming well.'),
+    g('花音', 'かのん', 'Kanon', 'f', ML, '花开的声音；柔美灵动。', 'sound of flowers; sweet and lively.'),
+    g('美月', 'みづき', 'Mizuki', 'f', MC, '美丽的月亮；清朗温柔。', 'beautiful moon; clear and gentle.'),
+    g('結菜', 'ゆいな', 'Yuna', 'f', ML, '结缘与嫩菜；温柔有生机。', 'binding ties and greens; gentle and fresh.'),
+    g('茜', 'あかね', 'Akane', 'f', CL, '茜草染出的绯红；明丽而沉静。', 'madder red; vivid yet composed.'),
+    g('楓', 'かえで', 'Kaede', 'f', ML, '枫树；清雅坚韧。', 'maple; elegant and resilient.'),
+    g('美緒', 'みお', 'Mio', 'f', MC, '美丽的情丝；细腻温柔。', 'beautiful thread; delicate and gentle.'),
+    g('彩花', 'あやか', 'Ayaka', 'f', MC, '缤纷之花；明丽动人。', 'colorful blossom; bright and lovely.'),
+    g('遥', 'はるか', 'Haruka', 'f', ML, '遥远；辽远澄澈。', 'far away; vast and clear.'),
+    g('詩織', 'しおり', 'Shiori', 'f', MC, '如诗般细腻的织锦。', 'woven poem; poetic and delicate.'),
+    g('琴音', 'ことね', 'Kotone', 'f', ML, '琴声；清雅动人。', 'sound of the koto; elegant and moving.'),
+    g('澪', 'みお', 'Mio', 'f', ML, '水道、航路；清澈而坚定。', 'waterway; clear and steady.'),
+    g('紬', 'つむぎ', 'Tsumugi', 'f', ML, '紬丝；质朴温润。', 'woven silk; plain and warm.'),
+    g('栞', 'しおり', 'Shiori', 'f', ML, '书签；与书卷相伴。', 'bookmark; companion to books.'),
+    g('灯里', 'あかり', 'Akari', 'f', MC, '灯火；温暖明亮。', 'lamplight; warm and bright.'),
+    g('明日香', 'あすか', 'Asuka', 'f', MC, '明日之香；明朗而富有古韵。', 'fragrance of tomorrow; bright with classical charm.'),
+    g('香織', 'かおり', 'Kaori', 'f', MC, '馨香交织；温雅细腻。', 'woven fragrance; gentle and refined.'),
+    g('由紀', 'ゆき', 'Yuki', 'f', CL, '缘由与记载；沉静知性。', 'reason and chronicle; quiet and thoughtful.'),
+    g('真由', 'まゆ', 'Mayu', 'f', CL, '真诚温婉。', 'sincere and gentle.'),
+    g('恵美', 'えみ', 'Emi', 'f', MC, '受祝福的美丽；温柔善良。', 'blessed beauty; gentle and kind.'),
+    g('千夏', 'ちなつ', 'Chinatsu', 'f', ML, '千个盛夏；明朗热烈。', 'a thousand summers; bright and warm.'),
+    g('春香', 'はるか', 'Haruka', 'f', ML, '春日馨香；温柔明媚。', 'spring fragrance; gentle and bright.'),
+    g('雪乃', 'ゆきの', 'Yukino', 'f', CL, '雪之原野；清冷纯净。', 'field of snow; cool and pure.'),
+    g('静香', 'しずか', 'Shizuka', 'f', MC, '静谧馨香；娴静温柔。', 'quiet fragrance; serene and gentle.'),
+    g('綾乃', 'あやの', 'Ayano', 'f', MC, '绫罗之美；细腻雅致。', 'twilled silk; delicate and elegant.'),
+    g('沙耶', 'さや', 'Saya', 'f', ML, '薄纱；轻盈清透。', 'gauze; light and clear.'),
+    g('莉子', 'りこ', 'Riko', 'f', ML, '茉莉般的清丽。', 'jasmine-like; lovely and clear.'),
+    g('美羽', 'みう', 'Miyu', 'f', ML, '美丽羽翼；轻盈灵动。', 'beautiful feathers; light and graceful.'),
+    g('優奈', 'ゆな', 'Yuna', 'f', ML, '温柔优雅、充满生机。', 'gentle, graceful and fresh.'),
+    g('心春', 'こはる', 'Koharu', 'f', ML, '心间暖春；温柔明媚。', 'spring in the heart; warm and bright.'),
+    
+    g('薫', 'かおる', 'Kaoru', 'n', CL, '芬芳；温和雅致。', 'fragrant; gentle and refined.'),
+    g('葵', 'あおい', 'Aoi', 'n', ML, '蜀葵；向阳而生、明朗清雅。', 'hollyhock; turning toward the sun.'),
+    g('千尋', 'ちひろ', 'Chihiro', 'n', ML, '千寻之深；心怀深远、清澈。', 'a thousand fathoms; deep and clear.'),
+    g('瑞希', 'みずき', 'Mizuki', 'n', ML, '吉祥与希望；明净可亲。', 'auspicious omen and hope.'),
+  ];
+
+  const place = {
+    list: [
+      m('白露町', 'しらつゆちょう · Shiratsuyu-chō', '白露镇：白露为霜的清晨。', 'Town of White Dew; a crisp early-morning image.', ['modern', 'literary']),
+      m('青葉台', 'あおばだい · Aobadai', '青叶台：新叶初展的高地。', 'Young-leaf Heights.', ['modern']),
+      m('月見坂', 'つきみざか · Tsukimizaka', '月见坡：赏月的坡道。', 'Moon-viewing Slope.', ['modern', 'classic', 'literary']),
+      m('松風町', 'まつかぜちょう · Matsukaze-chō', '松风町：松间清风。', 'Town of Pine Winds.', ['modern', 'classic']),
+      m('桜川', 'さくらがわ · Sakuragawa', '樱川：樱花夹岸的河流。', 'Cherry River.', ['modern', 'classic']),
+      m('雲居村', 'くもいむら · Kumoi-mura', '云居村：云栖之处。', 'Village Where Clouds Dwell.', ['classic', 'literary']),
+      m('霧ヶ峰', 'きりがみね · Kirigamine', '雾峰：雾气缭绕的山峰。', 'Misty Peak.', ['classic', 'literary']),
+      m('星降村', 'ほしふるむら · Hoshifuru-mura', '星降村：流星落下的村庄。', 'Village of Falling Stars.', ['classic', 'literary']),
+      m('東雲町', 'しののめちょう · Shinonome-chō', '东云町：拂晓之町。', 'Daybreak Town.', ['modern']),
+      m('灯台崎', 'とうだいざき · Tōdaizaki', '灯塔岬。', 'Lighthouse Cape.', ['modern', 'classic', 'literary']),
+      m('雨夜町', 'あまよちょう · Amayo-chō', '雨夜町。', 'Rainy Night Town.', ['modern', 'literary']),
+      m('楓浜', 'かえではま · Kaedehama', '枫浜：枫树掩映的海滨。', 'Maple Beach.', ['modern', 'classic']),
+      m('白鳥沢', 'しらとりざわ · Shiratorizawa', '白鸟泽：白鸟栖息的溪泽。', 'Swan Marsh.', ['classic', 'literary']),
+      m('有明浜', 'ありあけはま · Ariakehama', '有明滨：拂晓之滨。', 'Daybreak Shore.', ['modern', 'classic', 'literary']),
+      m('天ヶ瀬', 'あまがせ · Amagase', '天濑：天降之水的急流。', 'Heavenly Rapids.', ['classic', 'literary']),
+      m('九重', 'ここのえ · Kokonoe', '九重：层峦叠嶂之地。', 'Ninefold Heights.', ['classic', 'literary']),
+    ],
+  };
+
+  const org = {
+    list: [
+      m('青葉出版', 'あおばしゅっぱん · Aoba Shuppan', '青叶出版社。', 'Aoba Publishing.', ['modern']),
+      m('白鷺書房', 'しらさぎしょぼう · Shirasagi Shobō', '白鹭书房（出版社）。', 'White Heron Books.', ['modern', 'classic', 'literary']),
+      m('月見商会', 'つきみしょうかい · Tsukimi Shōkai', '月见商会。', 'Moon-viewing Trading Company.', ['modern', 'classic']),
+      m('松風堂', 'まつかぜどう · Matsukaze-dō', '松风堂（书肆、商号）。', 'Matsukaze Hall; a bookstore or trading house.', ['classic', 'literary']),
+      m('雲居学舎', 'くもいがくしゃ · Kumoi Gakusha', '云居学舍（私塾）。', 'Kumoi Academy.', ['classic', 'literary']),
+      m('星野探偵事務所', 'ほしのたんていじむしょ · Hoshino Tantei Jimusho', '星野侦探事务所。', 'Hoshino Detective Agency.', ['modern']),
+      m('白鳥製作所', 'しらとりせいさくしょ · Shiratori Seisakusho', '白鸟制作所。', 'Shiratori Works.', ['modern']),
+      m('灯台館', 'とうだいかん · Tōdaikan', '灯塔馆（学馆、研究所）。', 'Lighthouse Hall; an academy or research society.', ['classic', 'literary']),
+      m('雨夜堂書店', 'あまよどうしょてん · Amayodō Shoten', '雨夜堂书店。', 'Amayodō Bookshop.', ['modern', 'literary']),
+      m('楓村工房', 'かえでむらこうぼう · Kaedemura Kōbō', '枫村工坊。', 'Kaedemura Atelier.', ['modern', 'literary']),
+      m('月影流', 'つきかげりゅう · Tsukikage-ryū', '月影流（古流剑术）。', 'Tsukikage School of swordsmanship.', ['classic', 'literary']),
+      m('九重神社', 'ここのえじんじゃ · Kokonoe Jinja', '九重神社。', 'Kokonoe Shrine.', ['classic', 'literary']),
+      m('天ヶ瀬屋', 'あまがせや · Amagaseya', '天濑屋（老商号）。', 'Amagaseya; an old family firm.', ['classic']),
+      m('星降天文台', 'ほしふるてんもんだい · Hoshifuru Tenmondai', '星降天文台。', 'Hoshifuru Observatory.', ['modern', 'literary']),
+      m('白露学園', 'しらつゆがくえん · Shiratsuyu Gakuen', '白露学园。', 'Shiratsuyu Academy.', ['modern']),
+      m('東雲出版', 'しののめしゅっぱん · Shinonome Shuppan', '东云出版社。', 'Shinonome Publishing.', ['modern']),
+    ],
+  };
+
+  const item = {
+    list: [
+      m('霜月', 'しもつき · Shimotsuki', '霜月：秋末初霜之月，亦为刀名。', 'Frost Moon; a sword name.', ['classic', 'literary']),
+      m('朝凪', 'あさなぎ · Asanagi', '朝凪：晨风暂歇，刀、弓之名。', 'Morning Calm; a blade or bow name.', ['classic', 'literary']),
+      m('月影', 'つきかげ · Tsukikage', '月影：月光之影，刀名。', 'Moonshadow; a sword name.', ['classic', 'literary']),
+      m('星屑', 'ほしくず · Hoshikuzu', '星屑：星之碎屑，玻璃瓶、饰物之名。', 'Stardust; a bottle or trinket name.', ['modern', 'literary']),
+      m('青嵐', 'あおあらし · Aoarashi', '青岚：青翠山风，刀、扇之名。', 'Green Storm; a blade or fan name.', ['classic', 'literary']),
+      m('雪明かり', 'ゆきあかり · Yukiakari', '雪光：积雪映出的微光，灯、镜之名。', 'Snowlight; a lamp or mirror name.', ['classic', 'literary']),
+      m('水鏡', 'みずかがみ · Mizukagami', '水镜：映照水面的镜。', 'Water Mirror.', ['classic', 'literary']),
+      m('花筏', 'はないかだ · Hanaikada', '花筏：落花浮水如筏，扇、舟之名。', 'Flower Raft; a fan or boat name.', ['classic', 'literary']),
+      m('千鳥', 'ちどり · Chidori', '千鸟：鸻鸟纹样，刀名。', 'Plover; a sword name.', ['classic', 'literary']),
+      m('星降りの筆', 'ほしふりのふで · Hoshifuri no Fude', '星降之笔。', 'Brush of Falling Stars.', ['literary']),
+      m('無音の鈴', 'むおんのすず · Muon no Suzu', '无声之铃。', 'Soundless Bell.', ['classic', 'literary']),
+      m('東雲', 'しののめ · Shinonome', '东云：拂晓，刀名。', 'Daybreak; a sword name.', ['classic', 'literary']),
+      m('白磁の灯', 'はくじのひ · Hakuji no Hi', '白瓷之灯。', 'Porcelain Lamp.', ['modern', 'classic', 'literary']),
+      m('月見草', 'つきみそう · Tsukimisō', '月见草：花与药之名。', 'Evening Primrose; a flower and remedy.', ['modern', 'classic', 'literary']),
+      m('星図', 'せいず · Seizu', '星图：观测星空的图谱。', 'Star Chart.', ['modern', 'literary']),
+      m('朝風の便箋', 'あさかぜのびんせん · Asakaze no Binsen', '朝风信笺。', 'Morning Breeze Letter Paper.', ['modern', 'literary']),
+      m('流星便', 'りゅうせいびん · Ryūsei-bin', '流星便：如流星般传递心意的信笺。', 'Shooting-Star Letter.', ['modern', 'literary']),
+      m('青空の栞', 'あおぞらのしおり · Aozora no Shiori', '青空书签。', 'Blue-Sky Bookmark.', ['modern', 'literary']),
+      m('硝子の小瓶', 'がらすのこびん · Garasu no Kobin', '玻璃小瓶。', 'Little Glass Vial.', ['modern', 'literary']),
+    ],
+  };
+
+  return {
+    id: 'ja',
+    nativeName: '日本語',
+    styles: [
+      { id: 'modern', zh: '现代', en: 'Modern' },
+      { id: 'classic', zh: '古典', en: 'Classical' },
+      { id: 'literary', zh: '文雅', en: 'Literary' },
+    ],
+    hasTemperament: false,
+    styleAwareSecondary: true,
+    person: { format: 'ja', surnames, given },
+    place,
+    org,
+    item,
+  };
+});

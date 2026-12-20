@@ -1,0 +1,246 @@
+{
+  "version": 1,
+  "language": "zh-CN",
+  "theme": "ink",
+  "typography": {
+    "fontFamily": "\"Noto Serif SC\", \"Source Han Serif SC\", \"Songti SC\", SimSun, serif",
+    "fontSize": 17,
+    "lineHeight": 1.9,
+    "letterSpacing": 0.3,
+    "paragraphGap": 8,
+    "pageWidth": 760,
+    "justify": false,
+    "typewriter": false,
+    "activeLine": true
+  },
+  "appearance": {
+    "editorBg": "",
+    "editorFg": ""
+  },
+  "annotations": {
+    "style": {
+      "fontFamily": "KaiTi, STKaiti, \"Kaiti SC\", \"楷体\", \"Noto Serif SC\", serif",
+      "fontSize": 82,
+      "lineHeight": 1.6,
+      "letterSpacing": 0,
+      "color": "#c8402f",
+      "background": "",
+      "italic": false
+    }
+  },
+  "privacy": {
+    "autoLockMinutes": 15,
+    "contentProtection": false,
+    "blurOnBlur": false,
+    "blurIdleMinutes": 5,
+    "hideVaultRecents": false
+  },
+  "writing": {
+    "author": ""
+  },
+  "fileAssociations": {
+    "md": true,
+    "markdown": false,
+    "txt": false,
+    "code": false,
+    "docx": false
+  },
+  "ui": {
+    "zoom": 1,
+    "sidebar": true,
+    "inspector": false,
+    "inspectorTab": "outline"
+  },
+  "editor": {
+    "spellcheck": false
+  },
+  "thesaurus": {
+    "floating": true,
+    "zhPackId": "cemo-zh",
+    "enPackId": "wordnet"
+  },
+  "namer": {
+    "culture": "",
+    "style": "",
+    "category": "person",
+    "gender": "any",
+    "temperament": "",
+    "avoidExisting": true,
+    "showHelp": false
+  },
+  "trash": {
+    "retentionDays": 30,
+    "maxItems": 100
+  },
+  "backup": {
+    "keepGenerations": 3,
+    "reminderDays": 7,
+    "locations": []
+  },
+  "storage": {
+    "metaPath": ""
+  },
+  "rules": [
+    {
+      "id": "cn-double",
+      "name": "中文双引号",
+      "enabled": true,
+      "open": "“",
+      "close": "”",
+      "target": "inner",
+      "color": "#e3b67c",
+      "background": "",
+      "fontFamily": "KaiTi, STKaiti, \"楷体\", serif",
+      "fontSize": 108,
+      "fontWeight": "400",
+      "fontStyle": "normal",
+      "underline": false,
+      "letterSpacing": 0.2
+    },
+    {
+      "id": "cn-single",
+      "name": "中文单引号",
+      "enabled": true,
+      "open": "‘",
+      "close": "’",
+      "target": "inner",
+      "color": "#d8a092",
+      "background": "",
+      "fontFamily": "KaiTi, STKaiti, \"楷体\", serif",
+      "fontSize": 106,
+      "fontWeight": "400",
+      "fontStyle": "normal",
+      "underline": false,
+      "letterSpacing": 0
+    },
+    {
+      "id": "en-double",
+      "name": "英文双引号",
+      "enabled": true,
+      "open": "\"",
+      "close": "\"",
+      "target": "inner",
+      "color": "#8fc3d6",
+      "background": "",
+      "fontFamily": "Georgia, Cambria, serif",
+      "fontSize": 104,
+      "fontWeight": "400",
+      "fontStyle": "italic",
+      "underline": false,
+      "letterSpacing": 0
+    },
+    {
+      "id": "en-single",
+      "name": "英文单引号",
+      "enabled": false,
+      "open": "'",
+      "close": "'",
+      "target": "inner",
+      "color": "#a7c9b2",
+      "background": "",
+      "fontFamily": "Georgia, Cambria, serif",
+      "fontSize": 102,
+      "fontWeight": "400",
+      "fontStyle": "italic",
+      "underline": false,
+      "letterSpacing": 0
+    },
+    {
+      "id": "corner",
+      "name": "直角引号「」",
+      "enabled": true,
+      "open": "「",
+      "close": "」",
+      "target": "inner",
+      "color": "#a7c7a1",
+      "background": "",
+      "fontFamily": "",
+      "fontSize": 100,
+      "fontWeight": "400",
+      "fontStyle": "normal",
+      "underline": false,
+      "letterSpacing": 0
+    },
+    {
+      "id": "corner-double",
+      "name": "双直角引号『』",
+      "enabled": true,
+      "open": "『",
+      "close": "』",
+      "target": "inner",
+      "color": "#c3a6d4",
+      "background": "",
+      "fontFamily": "",
+      "fontSize": 100,
+      "fontWeight": "400",
+      "fontStyle": "normal",
+      "underline": false,
+      "letterSpacing": 0
+    },
+    {
+      "id": "paren",
+      "name": "圆括号（）",
+      "enabled": true,
+      "open": "（",
+      "close": "）",
+      "target": "inner",
+      "color": "#96a2af",
+      "background": "",
+      "fontFamily": "",
+      "fontSize": 96,
+      "fontWeight": "400",
+      "fontStyle": "normal",
+      "underline": false,
+      "letterSpacing": 0
+    },
+    {
+      "id": "bracket",
+      "name": "方头括号【】",
+      "enabled": true,
+      "open": "【",
+      "close": "】",
+      "target": "inner",
+      "color": "#c8b68c",
+      "background": "",
+      "fontFamily": "",
+      "fontSize": 98,
+      "fontWeight": "400",
+      "fontStyle": "normal",
+      "underline": false,
+      "letterSpacing": 0
+    },
+    {
+      "id": "book",
+      "name": "书名号《》",
+      "enabled": true,
+      "open": "《",
+      "close": "》",
+      "target": "inner",
+      "color": "#c9a86a",
+      "background": "",
+      "fontFamily": "",
+      "fontSize": 100,
+      "fontWeight": "400",
+      "fontStyle": "normal",
+      "underline": true,
+      "letterSpacing": 0
+    }
+  ],
+  "rulePresets": [
+    { "name": "中文双引号", "open": "“", "close": "”" },
+    { "name": "中文单引号", "open": "‘", "close": "’" },
+    { "name": "英文双引号", "open": "\"", "close": "\"" },
+    { "name": "英文单引号", "open": "'", "close": "'" },
+    { "name": "直角引号「」", "open": "「", "close": "」" },
+    { "name": "双直角引号『』", "open": "『", "close": "』" },
+    { "name": "圆括号（）", "open": "（", "close": "）" },
+    { "name": "半角括号()", "open": "(", "close": ")" },
+    { "name": "方头括号【】", "open": "【", "close": "】" },
+    { "name": "方括号[]", "open": "[", "close": "]" },
+    { "name": "书名号《》", "open": "《", "close": "》" },
+    { "name": "尖括号<>", "open": "〈", "close": "〉" },
+    { "name": "波浪号~ ~", "open": "~", "close": "~" },
+    { "name": "星号** **", "open": "**", "close": "**" },
+    { "name": "自定义符号", "open": "", "close": "" }
+  ]
+}

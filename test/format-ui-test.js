@@ -1,0 +1,368 @@
+'use strict';
+
+
+const fsp = require('fs').promises;
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+const { spawn, execFile } = require('child_process');
+const electronPath = require('electron');
+const { createProject } = require('../main/workspace');
+
+const PROJECT_ROOT = path.join(__dirname, '..');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function tmpDir(name) {
+  return path.join(os.tmpdir(), `inkwell-ui-format-${name}-${Date.now()}-${Math.random().toString(16).slice(2, 7)}`);
+}
+
+async function findPage(port, timeoutMs = 30000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      const page = pages.find((item) => item.type === 'page' && item.webSocketDebuggerUrl);
+      if (page) return page;
+    } catch (_) {
+      
+    }
+    await sleep(250);
+  }
+  throw new Error('Electron 调试页面在超时前没有出现');
+}
+
+async function launch(port, userData) {
+  const child = spawn(electronPath, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`, '--disable-gpu'], {
+    cwd: PROJECT_ROOT,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  child.stdout.on('data', (data) => {
+    output += String(data);
+  });
+  child.stderr.on('data', (data) => {
+    output += String(data);
+  });
+  const page = await findPage(port);
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  let id = 0;
+  const pending = new Map();
+  const errors = [];
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const callId = ++id;
+      pending.set(callId, { resolve, reject });
+      ws.send(JSON.stringify({ id: callId, method, params }));
+    });
+  ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    if (data.id && pending.has(data.id)) {
+      const item = pending.get(data.id);
+      pending.delete(data.id);
+      if (data.error) item.reject(new Error(JSON.stringify(data.error)));
+      else item.resolve(data.result);
+      return;
+    }
+    if (data.method === 'Runtime.exceptionThrown') {
+      const details = data.params.exceptionDetails;
+      errors.push(`${details.text} ${details.exception?.description || ''}`);
+    }
+  };
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  await send('Runtime.enable');
+  await send('Page.enable');
+  const evaluate = async (expression) => {
+    const result = await send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+      userGesture: true,
+    });
+    if (result.exceptionDetails) {
+      throw new Error(`EVAL-EXCEPTION: ${result.exceptionDetails.text} ${result.exceptionDetails.exception?.description || ''}`);
+    }
+    return result.result?.value;
+  };
+  const waitFor = async (expression, timeoutMs = 8000, label = expression) => {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < timeoutMs) {
+      try {
+        if (await evaluate(expression)) return true;
+      } catch (_) {
+        
+      }
+      await sleep(120);
+    }
+    throw new Error(`等待超时：${label}`);
+  };
+  const rectOf = async (selector) => {
+    const rect = await evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return null;
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (!rect) throw new Error(`找不到可见元素：${selector}`);
+    return rect;
+  };
+  const click = async (selector) => {
+    const rect = await rectOf(selector);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rect.x, y: rect.y, button: 'none' });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x, y: rect.y, button: 'left', clickCount: 1, buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+    await sleep(220);
+  };
+  const clickText = async (selector, text, { contains = true, last = false } = {}) => {
+    const found = await evaluate(`(() => {
+      const items = [...document.querySelectorAll(${JSON.stringify(selector)})].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      const matches = items.filter((el) => {
+        const value = (el.textContent || '').trim();
+        return ${contains ? `value.includes(${JSON.stringify(text)})` : `value === ${JSON.stringify(text)}`};
+      });
+      const el = ${last ? 'matches[matches.length - 1]' : 'matches[0]'};
+      if (!el) return false;
+      el.setAttribute('data-ui-click', '1');
+      return true;
+    })()`);
+    if (!found) throw new Error(`找不到文字按钮：${text}（${selector}）`);
+    await click('[data-ui-click="1"]');
+    await evaluate("document.querySelector('[data-ui-click=\"1\"]')?.removeAttribute('data-ui-click')");
+  };
+  return { child, ws, send, evaluate, waitFor, click, clickText, errors, output: () => output };
+}
+
+async function closeApp(app) {
+  try {
+    await app.evaluate('window.close()');
+  } catch (_) {
+    
+  }
+  const started = Date.now();
+  while (Date.now() - started < 5000) {
+    if (app.child.exitCode !== null) break;
+    await sleep(200);
+  }
+  if (app.child.exitCode === null) {
+    await new Promise((resolve) => execFile('taskkill', ['/PID', String(app.child.pid), '/T', '/F'], () => resolve()));
+    await sleep(800);
+  }
+  try {
+    app.ws.close();
+  } catch (_) {
+    
+  }
+}
+
+async function removeDirWithRetry(dir) {
+  for (let i = 0; i < 12; i += 1) {
+    try {
+      await fsp.rm(dir, { recursive: true, force: true });
+      return true;
+    } catch (_) {
+      await sleep(350);
+    }
+  }
+  console.warn(`cleanup warning: 无法删除临时目录 ${dir}`);
+  return false;
+}
+
+const READ = "window.activeTab() ? window.activeTab().content : ''";
+
+(async () => {
+  const base = tmpDir('workspace');
+  const userData = tmpDir('userdata');
+  await fsp.mkdir(base, { recursive: true });
+  await fsp.mkdir(userData, { recursive: true });
+  const ws = await createProject({ mode: 'normal', parentPath: base, name: 'Format UI' });
+  await ws.createDoc({
+    parent: '正文/第一卷',
+    name: '格式章',
+    type: 'chapter',
+    content: '**粗体**\n普通一行\n## 二级标题\n> 引用 **重点**\n1. 有序 **第一**\n- 无序项\n[链接](https://example.com) 与【方头括号】“中文引号”《书名号》（圆括号）\n',
+  });
+  await ws.saveManifest();
+  const port = 9710 + Math.floor(Math.random() * 100);
+  let app = null;
+  try {
+    app = await launch(port, userData);
+    await app.waitFor("typeof window.applyWorkspace === 'function' && typeof window.activeTab === 'function'", 15000, 'renderer 加载');
+    await app.evaluate(`(async () => {
+      const result = await window.ink.openWorkspacePath(${JSON.stringify(ws.root)});
+      if (result.error) throw new Error(result.message);
+      window.applyWorkspace(result);
+      return true;
+    })()`);
+    await app.waitFor("document.querySelector('#workspace-name').textContent.includes('Format UI')", 8000, '工作区打开');
+    await app.click('#side-tabs .side-tab[data-side="chapters"]');
+    await app.waitFor("document.querySelectorAll('#chapter-list .chapter-row').length >= 1", 5000, '章节列表');
+    await app.clickText('#chapter-list .chapter-row', '格式章');
+    await app.waitFor("window.activeTab() && window.activeTab().title.includes('格式章')", 5000, '打开格式章');
+    await app.click('.cm-content');
+    await sleep(300);
+
+    console.log('--- Markdown 标记默认隐藏，开关显示 ---');
+    assert.strictEqual(await app.evaluate('state.showMdSymbols'), false, '默认不显示 Markdown 标记');
+    const setCursorToEnd = async () => {
+      await app.evaluate('state.editor.setSelection(state.editor.getDocLength())');
+      await sleep(300);
+    };
+    await setCursorToEnd();
+    const renderedLines = await app.evaluate("[...document.querySelectorAll('.cm-line')].map((el) => el.textContent)");
+    const rendered = renderedLines.join('\n');
+    assert(rendered.includes('粗体') && !rendered.includes('**'), `默认隐藏强调标记：${JSON.stringify(renderedLines)}`);
+    assert(rendered.includes('二级标题') && !rendered.includes('## 二级标题'), `默认隐藏标题标记：${JSON.stringify(renderedLines)}`);
+    assert(rendered.includes('引用') && !rendered.includes('> 引用'), `默认隐藏引用标记：${JSON.stringify(renderedLines)}`);
+    assert(rendered.includes('1.') && rendered.includes('有序'), `有序列表保留序号：${JSON.stringify(renderedLines)}`);
+    assert(rendered.includes('•') && rendered.includes('无序项') && !rendered.includes('- 无序项'), `无序列表渲染为圆点：${JSON.stringify(renderedLines)}`);
+    assert(rendered.includes('链接') && !rendered.includes('https://example.com'), `链接只显示文字：${JSON.stringify(renderedLines)}`);
+    assert(
+      rendered.includes('【方头括号】') &&
+        rendered.includes('“中文引号”') &&
+        rendered.includes('《书名号》') &&
+        rendered.includes('（圆括号）'),
+      `正文标点不被隐藏：${JSON.stringify(renderedLines)}`
+    );
+
+    await app.click('#set-show-symbols');
+    await sleep(300);
+    assert.strictEqual(await app.evaluate('state.showMdSymbols'), true, '开关可以显示 Markdown 标记');
+    const shownLines = await app.evaluate("[...document.querySelectorAll('.cm-line')].map((el) => el.textContent)");
+    const shown = shownLines.join('\n');
+    assert(shown.includes('**粗体**'), `显示强调标记：${JSON.stringify(shownLines)}`);
+    assert(shown.includes('## 二级标题'), `显示标题标记：${JSON.stringify(shownLines)}`);
+    assert(shown.includes('https://example.com'), `显示链接地址：${JSON.stringify(shownLines)}`);
+    await app.click('#set-show-symbols');
+    await sleep(300);
+    assert.strictEqual(await app.evaluate('state.showMdSymbols'), false, '开关可以再次隐藏 Markdown 标记');
+
+    console.log('--- 光标邻接才显示标记 ---');
+    await setCursorToEnd();
+    const away = await app.evaluate("[...document.querySelectorAll('.cm-line')].map((el) => el.textContent)");
+    assert(away[0].includes('粗体') && !away[0].includes('**'), `光标不在粗体行时隐藏标记：${JSON.stringify(away)}`);
+    await app.evaluate('state.editor.setSelection(2)');
+    await sleep(300);
+    const near = await app.evaluate("[...document.querySelectorAll('.cm-line')].map((el) => el.textContent)");
+    assert(near[0].includes('**'), `光标接触标记时显示：${JSON.stringify(near)}`);
+
+    console.log('--- 粗体 / 颜色 / 对齐 / 清除 ---');
+    const selectQuote = async () => {
+      await app.evaluate(`(() => {
+        const content = window.activeTab().content;
+        const from = content.indexOf('粗体');
+        if (from < 0) throw new Error('找不到目标文字');
+        state.editor.setSelection(from, from + 2);
+      })()`);
+    };
+    await selectQuote();
+    await app.click('#fmt-bold');
+    await sleep(300);
+    let content = await app.evaluate(READ);
+    assert(!content.split('\n')[0].includes('**'), `点击粗体应从已有粗体中移除：${content}`);
+    await app.click('#fmt-bold');
+    await sleep(300);
+    content = await app.evaluate(READ);
+    assert(content.includes('**粗体**'), `再次点击恢复粗体：${content}`);
+
+    await selectQuote();
+    await app.click('#fmt-color');
+    await app.waitFor("!document.querySelector('#fmt-popover').hidden", 3000, '颜色弹层');
+    await app.click('#fmt-popover .fmt-swatch');
+    await sleep(300);
+    content = await app.evaluate(READ);
+    assert(/<span style="color:#[0-9a-f]{6}">/.test(content) && content.includes('粗体'), `颜色命令：${content}`);
+
+    await app.click('#fmt-align');
+    await app.waitFor("!document.querySelector('#fmt-popover').hidden", 3000, '对齐弹层');
+    await app.click('#fmt-popover .fmt-align-item[data-align="center"]');
+    await sleep(300);
+    content = await app.evaluate(READ);
+    assert(content.includes('display:block;text-align:center'), `居中对齐：${content}`);
+
+    await app.evaluate(`(() => {
+      const font = document.querySelector('#fmt-font');
+      font.value = 'Segoe UI';
+      font.dispatchEvent(new Event('change', { bubbles: true }));
+      const size = document.querySelector('#fmt-size');
+      size.value = '19';
+      size.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await sleep(350);
+    content = await app.evaluate(READ);
+    assert(content.includes('font-family') && content.includes('font-size:19px'), `字体/字号命令：${content}`);
+
+    await app.click('#btn-format-toggle');
+    assert(await app.evaluate("document.querySelector('#format-tools').hidden"), '格式工具栏可折叠');
+    await app.click('#btn-format-toggle');
+    assert(!(await app.evaluate("document.querySelector('#format-tools').hidden")), '格式工具栏可展开');
+
+    await selectQuote();
+    await app.click('#fmt-clear');
+    await sleep(300);
+    content = await app.evaluate(READ);
+    assert(!content.split('\n')[0].includes('<span') && !content.split('\n')[0].includes('text-align') && !content.split('\n')[0].includes('**'), `清除格式：${content}`);
+
+    console.log('--- 右键菜单：剪切 / 复制 / 粘贴 / 全选 ---');
+    const openEditorMenu = async () => {
+      await app.evaluate(`(() => {
+        const sel = state.editor.getSelection();
+        window.showEditorContextMenu({ text: sel.text, line: sel.line, x: 120, y: 120, from: sel.from, to: sel.to, pos: sel.to });
+      })()`);
+      await app.waitFor(
+        "document.querySelector('#context-menu .ctx-item') && !document.querySelector('#context-menu').hidden",
+        3000,
+        '右键菜单'
+      );
+    };
+    await selectQuote();
+    await openEditorMenu();
+    const labels = await app.evaluate("[...document.querySelectorAll('#context-menu .ctx-item')].map((el) => el.textContent)");
+    assert(labels.some((label) => label.includes('剪切')) && labels.some((label) => label.includes('粘贴')), '菜单包含剪切/粘贴');
+    await app.clickText('#context-menu .ctx-item', '复制');
+    await sleep(400);
+    assert.strictEqual(await app.evaluate('window.ink.readClipboard()').then((r) => r.text), '粗体', '复制写入剪贴板');
+
+    await openEditorMenu();
+    await app.clickText('#context-menu .ctx-item', '剪切');
+    await sleep(400);
+    content = await app.evaluate(READ);
+    assert(!content.includes('粗体'), `剪切删除选区：${content}`);
+    assert.strictEqual(await app.evaluate('window.ink.readClipboard()').then((r) => r.text), '粗体', '剪切写入剪贴板');
+
+    await app.evaluate("window.ink.writeClipboard('粘贴进来的文字')");
+    await app.waitFor("document.querySelector('#context-menu') && document.querySelector('#context-menu').hidden", 3000, '菜单已关闭');
+    await app.evaluate('state.editor.setSelection(0)');
+    await openEditorMenu();
+    await app.clickText('#context-menu .ctx-item', '粘贴');
+    await sleep(600);
+    content = await app.evaluate(READ);
+    assert(content.startsWith('粘贴进来的文字'), `粘贴插入光标处：${content}`);
+
+    await app.evaluate('state.editor.undo()');
+    await sleep(300);
+    content = await app.evaluate(READ);
+    assert(!content.startsWith('粘贴进来的文字'), `粘贴可撤销：${content}`);
+
+    await openEditorMenu();
+    await app.clickText('#context-menu .ctx-item', '全选');
+    await sleep(300);
+    const sel = await app.evaluate('state.editor.getSelection()');
+    assert(sel.from === 0 && sel.to === (await app.evaluate('state.editor.getDocLength()')), '全选覆盖全文');
+
+    assert.deepStrictEqual(app.errors, [], `渲染层异常：${app.errors.join('\n')}`);
+    console.log('FORMAT UI TESTS PASSED');
+  } finally {
+    if (app) await closeApp(app);
+    await removeDirWithRetry(base);
+    await removeDirWithRetry(userData);
+  }
+})().catch((err) => {
+  console.error('FORMAT UI TEST FAILED', err);
+  process.exit(1);
+});

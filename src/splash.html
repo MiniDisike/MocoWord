@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>墨刻</title>
+  <style>
+    :root {
+      --splash-bg: #0b0e12;
+      --ink: #efe6d8;
+      --muted: #8c8171;
+      --gold: #e3b67c;
+      --gold-2: #f2d6a4;
+      --gold-3: #b18450;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      background: var(--splash-bg);
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-app-region: drag;
+    }
+    .stage {
+      position: absolute;
+      inset: 8px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 0 22px;
+      border-radius: 40px;
+      border: 1px solid rgba(227, 182, 124, .26);
+      background:
+        radial-gradient(120% 180% at 0% 50%, rgba(227, 182, 124, .10), transparent 46%),
+        linear-gradient(135deg, #171c22 0%, #101419 52%, #0d1115 100%);
+      box-shadow:
+        0 10px 26px rgba(0, 0, 0, .45),
+        inset 0 1px 0 rgba(255, 255, 255, .055),
+        inset 0 0 0 1px rgba(0, 0, 0, .35);
+      overflow: hidden;
+    }
+    .stage::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(255, 255, 255, .035), transparent 42%);
+      pointer-events: none;
+    }
+    .seal {
+      position: relative;
+      flex: none;
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      border: 1px solid rgba(227, 182, 124, .72);
+      color: var(--gold-2);
+      font-family: "Marcellus", Georgia, serif;
+      font-size: 20px;
+      line-height: 1;
+      background: radial-gradient(circle at 34% 28%, rgba(227, 182, 124, .20), rgba(227, 182, 124, .04) 58%, transparent 72%);
+      box-shadow: 0 0 14px rgba(227, 182, 124, .16), inset 0 0 9px rgba(227, 182, 124, .12);
+      animation: sealBreath 2.6s ease-in-out infinite;
+    }
+    .seal::after {
+      content: "";
+      position: absolute;
+      inset: 3px;
+      border-radius: 50%;
+      border: 1px solid rgba(227, 182, 124, .20);
+    }
+    .middle {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+      white-space: nowrap;
+    }
+    .brand .zh {
+      font-family: "Songti SC", "STSong", "Noto Serif SC", "SimSun", serif;
+      font-size: 15px;
+      letter-spacing: 6px;
+      color: var(--ink);
+      text-shadow: 0 1px 0 rgba(0, 0, 0, .45);
+    }
+    .brand .en {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 7.5px;
+      letter-spacing: 2.3px;
+      color: #827767;
+      text-transform: uppercase;
+    }
+    .track {
+      position: relative;
+      height: 4px;
+      width: 100%;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, .055);
+      box-shadow: inset 0 1px 1px rgba(0, 0, 0, .4);
+      overflow: hidden;
+    }
+    .runner {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 44%;
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(
+        90deg,
+        rgba(227, 182, 124, 0) 0%,
+        #9c7444 20%,
+        var(--gold-2) 50%,
+        #c3955b 80%,
+        rgba(227, 182, 124, 0) 100%
+      );
+      box-shadow: 0 0 10px rgba(227, 182, 124, .45);
+      transform: translateX(-110%);
+      animation: inkRun 1.35s cubic-bezier(.5, .05, .35, 1) infinite;
+    }
+    .status {
+      flex: none;
+      font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+      font-size: 9px;
+      letter-spacing: 1.6px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .status::after {
+      content: "";
+      display: inline-block;
+      width: 3px;
+      height: 3px;
+      margin-left: 6px;
+      border-radius: 50%;
+      background: var(--gold);
+      vertical-align: 1px;
+      opacity: .35;
+      animation: dotPulse 1.2s ease-in-out infinite;
+    }
+    @keyframes inkRun {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(330%); }
+    }
+    @keyframes sealBreath {
+      0%, 100% { box-shadow: 0 0 12px rgba(227, 182, 124, .14), inset 0 0 9px rgba(227, 182, 124, .10); }
+      50% { box-shadow: 0 0 22px rgba(227, 182, 124, .30), inset 0 0 11px rgba(227, 182, 124, .18); }
+    }
+    @keyframes dotPulse {
+      0%, 100% { opacity: .25; }
+      50% { opacity: .95; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .seal { animation: none; }
+      .runner { animation-duration: 3.6s; }
+      .status::after { animation: none; opacity: .6; }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" role="status" id="splash-stage" aria-label="墨刻正在启动">
+    <div class="seal" aria-hidden="true">M</div>
+    <div class="middle">
+      <div class="brand"><span class="zh" id="splash-brand">墨刻</span><span class="en" id="splash-sub">MOCOWORD</span></div>
+      <div class="track" aria-hidden="true"><div class="runner"></div></div>
+    </div>
+    <div class="status" id="splash-status">正在准备</div>
+  </div>
+  <script>
+    (function () {
+      var labels = {
+        'zh-CN': { brand: '墨刻', sub: 'MOCOWORD', status: '正在准备', aria: '墨刻正在启动' },
+        'zh-TW': { brand: '墨刻', sub: 'MOCOWORD', status: '正在準備', aria: '墨刻正在啟動' },
+        en: { brand: 'MoCoWord', sub: '', status: 'Preparing', aria: 'MoCoWord is starting' },
+        ja: { brand: 'MoCoWord', sub: '', status: '準備中', aria: 'MoCoWord を起動しています' },
+        ko: { brand: 'MoCoWord', sub: '', status: '준비 중', aria: 'MoCoWord 시작 중' },
+        fr: { brand: 'MoCoWord', sub: '', status: 'Préparation', aria: 'Démarrage de MoCoWord' },
+        de: { brand: 'MoCoWord', sub: '', status: 'Wird vorbereitet', aria: 'MoCoWord wird gestartet' },
+        es: { brand: 'MoCoWord', sub: '', status: 'Preparando', aria: 'Iniciando MoCoWord' },
+        pt: { brand: 'MoCoWord', sub: '', status: 'Preparando', aria: 'Iniciando o MoCoWord' },
+        ru: { brand: 'MoCoWord', sub: '', status: 'Подготовка', aria: 'Запуск MoCoWord' },
+        it: { brand: 'MoCoWord', sub: '', status: 'Preparazione', aria: 'Avvio di MoCoWord' },
+      };
+      var lang = 'zh-CN';
+      try {
+        lang = new URLSearchParams(location.search).get('lang') || 'zh-CN';
+      } catch (_) {}
+      var item = labels[lang] || labels.en;
+      document.getElementById('splash-brand').textContent = item.brand;
+      document.getElementById('splash-sub').textContent = item.sub;
+      document.getElementById('splash-status').textContent = item.status;
+      document.getElementById('splash-stage').setAttribute('aria-label', item.aria);
+      document.title = item.brand;
+    })();
+  </script>
+</body>
+</html>

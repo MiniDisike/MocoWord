@@ -1,0 +1,74 @@
+{
+  "happy": [
+    { "text": "on cloud nine", "meaning": "极其高兴" },
+    { "text": "over the moon", "meaning": "欣喜若狂" },
+    { "text": "in high spirits", "meaning": "情绪高涨" },
+    { "text": "pleased as punch", "meaning": "非常得意" }
+  ],
+  "sad": [
+    { "text": "feeling blue", "meaning": "情绪低落" },
+    { "text": "down in the dumps", "meaning": "垂头丧气" },
+    { "text": "heartbroken", "meaning": "心碎的" }
+  ],
+  "angry": [
+    { "text": "seeing red", "meaning": "怒不可遏" },
+    { "text": "hot under the collar", "meaning": "怒火中烧" },
+    { "text": "up in arms", "meaning": "强烈抗议" }
+  ],
+  "afraid": [
+    { "text": "scared stiff", "meaning": "吓呆了" },
+    { "text": "shaking in one's boots", "meaning": "吓得发抖" },
+    { "text": "frightened to death", "meaning": "吓得要命" }
+  ],
+  "beautiful": [
+    { "text": "drop-dead gorgeous", "meaning": "美得惊人" },
+    { "text": "easy on the eyes", "meaning": "赏心悦目" },
+    { "text": "a sight for sore eyes", "meaning": "令人眼前一亮" }
+  ],
+  "fast": [
+    { "text": "like lightning", "meaning": "快如闪电" },
+    { "text": "at breakneck speed", "meaning": "以极快的速度" }
+  ],
+  "slow": [
+    { "text": "at a snail's pace", "meaning": "像蜗牛一样慢" },
+    { "text": "slow as molasses", "meaning": "慢吞吞的" }
+  ],
+  "tired": [
+    { "text": "worn out", "meaning": "筋疲力尽" },
+    { "text": "dead on one's feet", "meaning": "累得站不住" },
+    { "text": "running on fumes", "meaning": "强撑着最后一点力气" }
+  ],
+  "brave": [
+    { "text": "bold as brass", "meaning": "胆大包天" },
+    { "text": "have nerves of steel", "meaning": "胆识过人" }
+  ],
+  "love": [
+    { "text": "head over heels", "meaning": "神魂颠倒" },
+    { "text": "fall for someone", "meaning": "爱上某人" },
+    { "text": "smitten", "meaning": "被迷住" }
+  ],
+  "quiet": [
+    { "text": "hushed", "meaning": "寂静的" },
+    { "text": "as quiet as a mouse", "meaning": "悄无声息" }
+  ],
+  "cold": [
+    { "text": "freezing cold", "meaning": "冷得要命" },
+    { "text": "bitterly cold", "meaning": "严寒刺骨" }
+  ],
+  "hot": [
+    { "text": "boiling hot", "meaning": "酷热难耐" },
+    { "text": "scorching hot", "meaning": "灼热" }
+  ],
+  "important": [
+    { "text": "of the essence", "meaning": "至关重要的" },
+    { "text": "a big deal", "meaning": "了不起的大事" }
+  ],
+  "difficult": [
+    { "text": "an uphill battle", "meaning": "艰难的斗争" },
+    { "text": "no walk in the park", "meaning": "绝非易事" }
+  ],
+  "secret": [
+    { "text": "behind closed doors", "meaning": "秘密地" },
+    { "text": "keep it under wraps", "meaning": "保密" }
+  ]
+}

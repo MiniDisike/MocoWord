@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><base href="../src/"></head>
+<body>
+<div id="host" style="height:400px"></div>
+<script src="editor.bundle.js"></script>
+<script>
+  window.__runRules = (text, rules) => {
+    document.querySelectorAll('.cm-editor').forEach((n) => n.remove());
+    const host = document.getElementById('host');
+    const ed = window.createInkEditor({ parent: host, content: text, rules });
+    window.__ed = ed;
+    return [...host.querySelectorAll('.cm-ink-mark')].map((m) => ({
+      text: m.textContent,
+      color: m.style.color,
+      style: m.getAttribute('style'),
+    }));
+  };
+  window.__runLinks = (text) => {
+    document.querySelectorAll('.cm-editor').forEach((n) => n.remove());
+    const host = document.getElementById('host');
+    window.__openedLink = null;
+    const ed = window.createInkEditor({
+      parent: host,
+      content: text,
+      rules: [],
+      onOpenLink: (href) => { window.__openedLink = href; },
+    });
+    window.__ed = ed;
+    return [...host.querySelectorAll('.cm-note-link-widget')].map((w) => ({ text: w.textContent, title: w.title }));
+  };
+</script>
+</body></html>
