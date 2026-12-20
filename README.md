@@ -12,6 +12,14 @@ A Markdown-first document and research library with a lightweight writing surfac
 ![License](https://img.shields.io/badge/license-MIT-c9a86a)
 ![Offline](https://img.shields.io/badge/network-none-8fbf9f)
 
+![MoCoWord workspace](assets/screenshots/workspace-zh.png)
+
+*The writing workspace: chapter tree, shared research library and the editor.*
+
+![Synonym suggestions](assets/screenshots/thesaurus-zh.png)
+
+*Select a word to see close synonyms, near synonyms with usage notes, and the tags that tell you where each one fits.*
+
 ## Features
 
 ### Write without leaving the page
@@ -100,7 +108,7 @@ test/              backend and Electron UI tests
 - [docx](https://github.com/dolanmiu/docx) - Word export
 - [iconv-lite](https://github.com/ashtuchkin/iconv-lite) - legacy text encodings
 - [wordnet-db](https://github.com/moos/wordnet-db) - Princeton WordNet 3.0 data
-- [moco-thesaurus](https://github.com/MiniDisike/moco-thesaurus) - Chinese thesaurus data
+- [墨刻近义词词典 (moco-thesaurus)](https://github.com/MiniDisike/moco-thesaurus) - Chinese synonym and idiom data
 - [esbuild](https://esbuild.github.io/) - bundling (development)
 - [Marcellus](https://fonts.google.com/specimen/Marcellus) - brand typeface (SIL OFL)
 

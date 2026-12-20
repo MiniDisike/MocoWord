@@ -12,6 +12,14 @@
 ![许可](https://img.shields.io/badge/license-MIT-c9a86a)
 ![离线](https://img.shields.io/badge/network-none-8fbf9f)
 
+![墨刻工作区](assets/screenshots/workspace-zh.png)
+
+*写作工作区：章节树、共享资料库与编辑器。*
+
+![近义词推荐](assets/screenshots/thesaurus-zh.png)
+
+*选中词语即可查看贴切近义、相近词与用法提示，以及每个词适合的语体和场景。*
+
 ## 功能
 
 ### 写作与排版
@@ -104,7 +112,7 @@ test/              后端与 Electron 界面测试
 - [docx](https://github.com/dolanmiu/docx)：Word 导出
 - [iconv-lite](https://github.com/ashtuchkin/iconv-lite)：兼容旧文本编码
 - [wordnet-db](https://github.com/moos/wordnet-db)：Princeton WordNet 3.0 数据
-- [moco-thesaurus](https://github.com/MiniDisike/moco-thesaurus)：中文近义词词库
+- [墨刻近义词词典 (moco-thesaurus)](https://github.com/MiniDisike/moco-thesaurus)：中文近义词与成语数据
 - [esbuild](https://esbuild.github.io/)：打包（开发用）
 - [Marcellus](https://fonts.google.com/specimen/Marcellus)：品牌字体（SIL OFL）
 
