@@ -9,6 +9,8 @@
   <style>
     
     html, body { background: #0f1217; }
+    .welcome-hero { display: block; width: min(640px, 78vw); margin: 20px auto 0; border-radius: 6px; opacity: .92; }
+    #welcome .welcome-subline { margin-top: 30px; }
   </style>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -670,8 +672,7 @@
       </label>
       <div class="welcome-brand">
         <span class="brand-wordmark no-i18n" title="MocoWord">MOCOWORD</span>
-        <h1>把故事，写在安静里。</h1>
-        <p>文档与资料分离的本地写作台 · 多文共享资料库</p>
+        <img class="welcome-hero no-i18n" src="../assets/moco-ui.png" alt="">
         <p class="welcome-subline">——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。</p>
       </div>
 
@@ -696,6 +697,7 @@
 
       <div class="welcome-secondary">
         <button id="welcome-restore" class="ghost-btn">恢复备份…</button>
+        <button id="welcome-bundle" class="ghost-btn">打开资料包…</button>
         <button id="welcome-about" class="ghost-btn">功能蓝图</button>
       </div>
 
