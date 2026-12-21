@@ -515,13 +515,13 @@ async function testMain(base) {
     
     await app.evaluate(`(() => { const popupOpen = state.annotationPopup.open; return true; })()`);
 
-    console.log('--- caret(∧) does not consume visible number ---');
+    console.log('--- caret uses its own visible number ---');
     await app.evaluate(`openDoc(${JSON.stringify(data.ch4Id)}).then(() => true)`);
     await app.waitFor(`state.activeId === ${JSON.stringify(data.ch4Id)} && state.editor.getAnnotations().length === 3`, 5000, 'ch4 active');
     if (!(await app.evaluate('state.annotationMode === true'))) await app.click('#btn-annotation-mode');
     await app.waitFor(`document.querySelectorAll('.cm-anno-marker-widget').length === 3`, 3000, 'ch4 widgets');
     const widgets = await app.evaluate(`[...document.querySelectorAll('.cm-anno-marker-widget')].map((n) => n.textContent.trim())`);
-    assert.deepStrictEqual(widgets, ['1', '∧', '2'], `visible numbers continuous across caret: ${widgets.join(',')}`);
+    assert.deepStrictEqual(widgets, ['1', '2', '3'], `visible numbers include caret: ${widgets.join(',')}`);
 
     console.log('--- read-only editor focus falls back to scroll container (not body) ---');
     await app.evaluate(`state.editor.setReadOnly(true); state.editor.focus(); true`);

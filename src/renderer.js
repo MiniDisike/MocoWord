@@ -934,6 +934,7 @@ function updateThesaurusPill(position) {
   const nearEligible = singleLine && text.length <= 30 && /[\u3400-\u9fffA-Za-z]/.test(text);
   
   const archiveEligible = singleLine && text.trim().length > 0 && text.length <= 120;
+  const canAnnotate = activeDoc()?.type === 'chapter' && !state.readOnly && singleLine && text.trim().length > 0;
   if (!position || !state.activeId || state.vaultLocked || state.modalStack.length > 0 || !coords) {
     pill.hidden = true;
     state.selectionInfo = null;
@@ -944,7 +945,7 @@ function updateThesaurusPill(position) {
   const showSynonym = state.settings?.thesaurus?.floating !== false && nearEligible;
   
   const canArchive = activeDoc()?.type === 'chapter' && archiveEligible;
-  if (!showSynonym && !canArchive) {
+  if (!showSynonym && !canArchive && !canAnnotate) {
     pill.hidden = true;
     state.selectionInfo = null;
     return;
@@ -960,6 +961,8 @@ function updateThesaurusPill(position) {
   const synonymBtn = $('#thesaurus-pill-syn');
   const phraseBtn = $('#thesaurus-pill-phrase');
   const archiveBtn = $('#thesaurus-pill-archive');
+  const annoBtn = $('#thesaurus-pill-anno');
+  if (annoBtn) annoBtn.hidden = !canAnnotate;
   if (synonymBtn) synonymBtn.hidden = !showSynonym;
   if (phraseBtn) phraseBtn.hidden = !canArchive;
   if (archiveBtn) archiveBtn.hidden = !canArchive;
@@ -2104,6 +2107,15 @@ function createEditor() {
     onDropFiles: handleEditorImageFiles,
     onPasteFiles: handleEditorImageFiles,
     onFormatState: applyFormatState,
+    onOpenMention: openMention,
+    getMentionNotes: () =>
+      (state.notes || []).map((note) => ({
+        title: note.title,
+        docId: note.docId,
+        path: state.docs[note.docId]?.path || '',
+      })),
+    pickMentionUrl: askMentionUrl,
+    pickMentionFile: pickMentionFileForEditor,
     docPath: '',
   });
   state.editor.setMarkdownSymbols?.(state.showMdSymbols !== true);
@@ -9262,6 +9274,106 @@ async function openRelativeLink(href) {
   await openDoc(doc.id);
 }
 
+function formatFileSize(bytes) {
+  const value = Math.max(0, Number(bytes) || 0);
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function askMentionUrl(initial = '') {
+  let value = String(initial || '').trim();
+  if (value && !/^https?:\/\//i.test(value) && /^[\w.-]+\.[a-z]{2,}/i.test(value)) value = `https://${value}`;
+  return promptModal({
+    title: '插入网址',
+    label: '网址',
+    value,
+    placeholder: 'https://example.com',
+    hint: '只支持 http / https 链接，点击后会用默认浏览器打开。',
+    confirmText: '插入',
+    validate: (val) => {
+      try {
+        const url = new URL(val);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return '只支持 http / https 链接';
+        return '';
+      } catch (_) {
+        return '请输入完整的网址';
+      }
+    },
+  });
+}
+
+async function pickMentionFileForEditor() {
+  const result = await bridge.pickMentionFile();
+  if (!result || result.canceled || !result.path) return null;
+  return result;
+}
+
+async function openMention(mention) {
+  if (!mention) return;
+  const target = String(mention.target || '');
+  if (mention.kind === 'url') {
+    if (!/^https?:\/\//i.test(target)) {
+      toast('只支持 http / https 链接', { type: 'error' });
+      return;
+    }
+    const result = await bridge.openExternal(target);
+    if (result?.error) toast(result.message || '打开链接失败', { type: 'error' });
+    return;
+  }
+  if (mention.kind === 'file') {
+    await openMentionFilePreview(target);
+    return;
+  }
+  if (mention.kind === 'note') {
+    const parsed = annotationApi ? annotationApi.parseInkDocUrl(target) : null;
+    const doc = parsed?.docId ? state.docs[parsed.docId] : null;
+    if (!doc) {
+      toast('链接的便签不存在或已被移出工作区', { type: 'error' });
+      return;
+    }
+    if (doc.type === 'note') {
+      const note = state.notes.find((item) => item.docId === doc.id);
+      if (note) {
+        showInspector('notes');
+        await openNote(note.id);
+        return;
+      }
+    }
+    await openDoc(doc.id);
+  }
+}
+
+async function openMentionFilePreview(fileUrl) {
+  const result = await bridge.previewMentionFile(fileUrl);
+  if (!result || result.error) {
+    toast(result?.message || '无法读取这个文件', { type: 'error' });
+    return;
+  }
+  const meta = `${result.name || '文件'} · ${formatFileSize(result.size)}`;
+  const body = h('div', { class: 'mention-file-preview' });
+  if (result.kind === 'image' && result.dataUrl) {
+    body.appendChild(h('div', { class: 'mention-file-meta' }, meta));
+    body.appendChild(h('img', { class: 'mention-file-image', src: result.dataUrl, alt: result.name || '图片' }));
+  } else if (result.kind === 'text') {
+    body.appendChild(h('div', { class: 'mention-file-meta' }, `${meta}${result.truncated ? ' · 仅显示前 2 MB' : ''}`));
+    const pre = h('pre', { class: 'mention-file-text' });
+    pre.textContent = result.text || '';
+    body.appendChild(pre);
+  } else {
+    body.appendChild(
+      h('div', { class: 'mention-file-other' }, result.tooLarge ? '文件过大，无法预览。' : '这种文件暂不支持预览。')
+    );
+    body.appendChild(h('div', { class: 'mention-file-meta' }, meta));
+  }
+  const actions = [];
+  if (result.path) {
+    actions.push({ label: '在资源管理器中显示', onClick: () => bridge.showInFolder(result.path) });
+  }
+  actions.push({ label: '关闭', primary: true, onClick: (modal) => modal.close() });
+  openModal({ title: '文件预览', body, width: 'wide', actions });
+}
+
 async function reloadOpenDoc(docId) {
   const tab = state.tabs.find((t) => t.docId === docId);
   if (!tab || tab.dirty) return;
@@ -16392,6 +16504,17 @@ function bindGlobalEvents() {
       right: rect.right,
     };
     openThesaurus({ ...selection, coords }, { x: coords.left, y: coords.bottom });
+  });
+  $('#thesaurus-pill-anno')?.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const selection = state.selectionInfo || state.editor?.getSelection?.();
+    pill.hidden = true;
+    if (!selection) return;
+    const ctx = Number.isFinite(selection.from) && selection.to > selection.from
+      ? { from: selection.from, to: selection.to }
+      : { pos: selection.from };
+    createAnnotationFromContext(ctx);
   });
   document.addEventListener('mousedown', (event) => {
     if (state.contextMenuOpen && !event.target.closest('#context-menu')) hideContextMenu();

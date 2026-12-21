@@ -243,7 +243,7 @@ async function main() {
     await app.clickCoords(selCoords.x, selCoords.y, 'right');
     await app.waitFor(`!document.querySelector('#context-menu').hidden`, 3000, 'context menu open');
     const menu1 = await app.evaluate(`[...document.querySelectorAll('#context-menu .ctx-item')].map(el => el.textContent.trim())`);
-    assert(menu1[0].includes('批注所选文字'), `annotate selection is first: ${menu1.join(' / ')}`);
+    assert(menu1.some((item) => item.includes('批注所选文字')), `annotate selection is in menu: ${menu1.join(' / ')}`);
     await app.screenshot('annotations-01-context-menu.png');
     await app.clickText('#context-menu .ctx-item', '批注所选文字');
     await app.waitFor(`state.annotationPopup.open && !document.querySelector('#annotation-popover').hidden`, 4000, 'annotation popup open');
@@ -490,7 +490,7 @@ async function main() {
     assert.strictEqual(caretInfo.caret.after, '瞳中', 'next characters follow marker');
     assert.strictEqual(caretInfo.caret.lineText, '沈砚把瞳中环按进掌心，窗外雾港的灯一盏盏亮起来。');
     assert.strictEqual(caretInfo.caret.column, 3);
-    assert.strictEqual(caretInfo.widgetText, '∧');
+    assert(/^\d+$/.test(caretInfo.widgetText), `caret shows a number, got ${caretInfo.widgetText}`);
     assert(caretInfo.widgetClass.includes('cm-anno-caret-widget'));
     await app.screenshot('annotations-08-caret.png');
 

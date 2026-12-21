@@ -2038,6 +2038,9 @@ body[data-theme="paper"] .anno-count { color: #9d2d21; }
   text-decoration-skip-ink: none;
   background: color-mix(in srgb, var(--anno-note-color, #c8402f) 7%, transparent);
 }
+.cm-editor .cm-anno-range.cm-anno-custom-color {
+  color: color-mix(in srgb, var(--anno-note-color, #c8402f) 80%, var(--editor-fg, currentColor));
+}
 .cm-editor .cm-anno-range.cm-anno-active {
   background: color-mix(in srgb, var(--anno-note-color, #c8402f) 15%, transparent);
   text-decoration-thickness: 1.8px;
@@ -2084,33 +2087,13 @@ body[data-theme="paper"] .anno-count { color: #9d2d21; }
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--anno-note-color, #c8402f) 32%, transparent);
 }
 .cm-editor .cm-anno-caret-widget {
-  display: inline-block;
-  min-width: 0;
-  width: auto;
-  height: auto;
-  padding: 0 1px;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--anno-note-color, #c8402f);
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.12em;
-  font-weight: 700;
-  line-height: 0.8;
-  vertical-align: baseline;
-  position: relative;
-  top: -0.12em;
-  box-shadow: none;
-  text-shadow: 0 0 2px rgba(0, 0, 0, .18);
+  border-style: dashed;
+  background: color-mix(in srgb, #fbf1dd 72%, transparent);
 }
 .cm-editor .cm-anno-caret-widget:hover,
 .cm-editor .cm-anno-caret-widget.active {
-  background: color-mix(in srgb, var(--anno-note-color, #c8402f) 16%, transparent);
-  border-radius: 3px;
-  transform: none;
-  box-shadow: none;
-  color: var(--anno-note-color, #c8402f);
+  background: var(--anno-note-color, #c8402f);
+  color: #fbf1dd;
 }
 .cm-editor .cm-anno-flash {
   background: var(--search-selected);
@@ -2613,6 +2596,35 @@ body[data-theme="paper"] .anno-count { color: #9d2d21; }
 .anno-preview-body hr { border: 0; border-top: 1px solid var(--border); margin: 1.2em 0; }
 .anno-preview-body table { border-collapse: collapse; width: 100%; }
 .anno-preview-body th, .anno-preview-body td { border: 1px solid var(--border); padding: 4px 7px; }
+
+.mention-file-preview { display: flex; flex-direction: column; gap: 10px; min-height: 100px; }
+.mention-file-meta { color: var(--text-3); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-file-image {
+  max-width: 100%;
+  max-height: 68vh;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  object-fit: contain;
+}
+.mention-file-text {
+  margin: 0;
+  max-height: 62vh;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--bg-2);
+  color: var(--text-2);
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 11.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+.mention-file-other { padding: 26px 10px; text-align: center; color: var(--text-3); font-size: 12px; }
 
 
 .anno-export-row { color: var(--text); }

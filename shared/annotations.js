@@ -478,7 +478,7 @@
     
     let order = 0;
     for (const entry of entries) {
-      if (entry.anchor !== 'caret') order += 1;
+      order += 1;
       entry.markerIndex = order;
     }
     const lineCleanCache = new Map();

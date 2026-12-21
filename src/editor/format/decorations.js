@@ -64,6 +64,12 @@ export function createRichHiding(ref) {
       if (to > from) locked.push({ from, to });
     };
     const overlaps = (a, b) => a.from < b.to && a.to > b.from;
+    const isMentionLink = (parent) => {
+      if (!parent || parent.from <= 0) return false;
+      if (state.sliceDoc(parent.from - 1, parent.from) !== '@') return false;
+      const raw = state.sliceDoc(parent.from, parent.to);
+      return /^\[[^\]\n]+\]\((?:ink:doc\/|https?:\/\/|file:\/\/)/i.test(raw);
+    };
 
     for (const visible of view.visibleRanges) {
       let pos = visible.from;
@@ -107,6 +113,11 @@ export function createRichHiding(ref) {
             const to = node.to;
             if (to <= from) return;
 
+            if (name === 'Link' && isMentionLink(node.node)) {
+              addLocked(from, to);
+              return false;
+            }
+
             if (name === 'ListMark') {
               if (inLine) return;
               const item = node.node.parent;
@@ -143,6 +154,7 @@ export function createRichHiding(ref) {
               const parent = node.node.parent;
               if (!parent) return;
               if (parent.name !== 'Link' && parent.name !== 'Autolink' && parent.name !== 'Image') return;
+              if (isMentionLink(parent)) return;
               
               if (!touchesInline(parent.from, parent.to)) replaces.push({ from, to, priority: 1 });
               return;
@@ -151,6 +163,7 @@ export function createRichHiding(ref) {
             if (LINK_PARTS.has(name)) {
               const parent = node.node.parent;
               if (!parent || parent.name !== 'Link') return;
+              if (isMentionLink(parent)) return;
               
               if (name === 'URL' && parent.from === from && parent.to === to) return;
               if (!touchesInline(parent.from, parent.to)) replaces.push({ from, to, priority: 1 });

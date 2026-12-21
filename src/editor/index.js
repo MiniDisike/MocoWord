@@ -26,7 +26,7 @@ import {
   highlightSelectionMatches,
 } from '@codemirror/search';
 import { markdown } from '@codemirror/lang-markdown';
-import { syntaxHighlighting, HighlightStyle } from '@codemirror/language';
+import { syntaxHighlighting, HighlightStyle, syntaxTree } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { createRichHiding, richRefreshEffect } from './format/decorations.js';
@@ -108,7 +108,7 @@ const baseTheme = EditorView.theme({
     color: 'var(--text)',
     borderTop: '1px solid var(--border)',
     fontFamily: 'var(--ui-font)',
-    fontSize: '12px',
+    fontSize: '13.5px',
   },
   '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
   '.cm-panels .cm-textfield, .cm-search .cm-textfield': {
@@ -116,6 +116,7 @@ const baseTheme = EditorView.theme({
     color: 'var(--text)',
     border: '1px solid var(--border-soft)',
     borderRadius: '3px',
+    fontSize: '13px',
   },
   '.cm-panels .cm-button, .cm-search .cm-button': {
     backgroundImage: 'none',
@@ -123,6 +124,7 @@ const baseTheme = EditorView.theme({
     color: 'var(--text-2)',
     border: '1px solid var(--border-soft)',
     borderRadius: '3px',
+    fontSize: '13px',
   },
   '.cm-panels .cm-button:hover, .cm-search .cm-button:hover': {
     backgroundColor: 'var(--panel-3)',
@@ -158,6 +160,102 @@ const baseTheme = EditorView.theme({
     letterSpacing: '.02em',
   },
   '.cm-note-link-widget:hover': { opacity: '1' },
+  '.cm-mention': {
+    color: 'inherit',
+    padding: '0 1px',
+  },
+  '.cm-mention-active': {
+    color: 'var(--accent-2)',
+    background: 'color-mix(in srgb, var(--accent) 13%, transparent)',
+    borderRadius: '4px',
+    textDecoration: 'underline dotted',
+    textUnderlineOffset: '3px',
+    cursor: 'pointer',
+  },
+  '.cm-mention-active:hover': {
+    background: 'color-mix(in srgb, var(--accent) 24%, transparent)',
+  },
+  '.cm-mention-menu': {
+    position: 'fixed',
+    zIndex: '45',
+    minWidth: '240px',
+    maxWidth: '330px',
+    padding: '6px',
+    border: '1px solid var(--border)',
+    borderRadius: '10px',
+    background: 'var(--panel)',
+    color: 'var(--text)',
+    boxShadow: 'var(--shadow), 0 2px 10px rgba(0, 0, 0, .22)',
+    fontFamily: 'var(--ui-font)',
+    fontSize: '12px',
+  },
+  '.cm-mention-head': {
+    padding: '5px 8px 6px',
+    color: 'var(--text-3)',
+    fontSize: '9.5px',
+    letterSpacing: '.1em',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  '.cm-mention-list': {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '1px',
+    maxHeight: '260px',
+    overflowY: 'auto',
+  },
+  '.cm-mention-item': {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    width: '100%',
+    padding: '6px 8px',
+    border: '0',
+    borderRadius: '6px',
+    background: 'transparent',
+    color: 'var(--text-2)',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+  },
+  '.cm-mention-item:hover, .cm-mention-item.active': {
+    background: 'var(--accent-soft)',
+    color: 'var(--text)',
+  },
+  '.cm-mention-kind': {
+    flex: 'none',
+    minWidth: '28px',
+    padding: '1px 5px',
+    border: '1px solid var(--border-soft)',
+    borderRadius: '3px',
+    color: 'var(--text-3)',
+    fontSize: '9px',
+    textAlign: 'center',
+  },
+  '.cm-mention-kind.kind-note': { color: 'var(--md-code)' },
+  '.cm-mention-kind.kind-url': { color: 'var(--md-link)' },
+  '.cm-mention-kind.kind-file': { color: 'var(--accent-2)' },
+  '.cm-mention-title': {
+    flex: '1',
+    minWidth: '0',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  '.cm-mention-empty': {
+    padding: '12px 8px',
+    color: 'var(--text-3)',
+    fontSize: '10.5px',
+    textAlign: 'center',
+  },
+  '.cm-mention-foot': {
+    padding: '7px 8px 3px',
+    marginTop: '4px',
+    borderTop: '1px solid var(--border-soft)',
+    color: 'var(--text-3)',
+    fontSize: '9.5px',
+  },
   '.cm-image-block': {
     display: 'block',
     margin: '10px 0 14px',
@@ -267,6 +365,51 @@ function codeRanges(doc) {
   return ranges;
 }
 
+function machineRanges(text) {
+  const patterns = [
+    /<!--[^\n]*?-->/g,
+    /@\[[^\]\r\n]+\]\(ink:(?:ref|doc)\/[^)\r\n]*\)/g,
+    /!\[[^\]\n]*\]\([^)\n]*\)/g,
+    /\[[^\]\n]+\]\([^)\n]+?\.md(?:[?#][^)\n]*)?\)/g,
+    /<\/?[A-Za-z][^>\n]*>/g,
+  ];
+  const ranges = [];
+  for (const re of patterns) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(text))) {
+      if (!m[0]) {
+        re.lastIndex += 1;
+        continue;
+      }
+      ranges.push([m.index, m.index + m[0].length]);
+    }
+  }
+  if (!ranges.length) return ranges;
+  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push([range[0], range[1]]);
+  }
+  return merged;
+}
+
+function maskRanges(text, ranges) {
+  if (!ranges.length) return text;
+  let out = '';
+  let cursor = 0;
+  for (const [from, to] of ranges) {
+    if (to <= cursor) continue;
+    if (from > cursor) out += text.slice(cursor, from);
+    const start = Math.max(from, cursor);
+    out += text.slice(start, to).replace(/[^\n]/g, ' ');
+    cursor = to;
+  }
+  return out + text.slice(cursor);
+}
+
 function inRanges(ranges, from, to) {
   for (const [start, end] of ranges) {
     if (from < end && to > start) return true;
@@ -284,6 +427,8 @@ function buildInkDecorations(view, rules) {
   const text = doc.toString();
   if (!text || !rules?.length) return Decoration.none;
   const code = codeRanges(doc);
+  const machine = machineRanges(text);
+  const scanText = machine.length ? maskRanges(text, machine) : text;
   const candidates = [];
   let count = 0;
   for (const rule of rules) {
@@ -305,7 +450,7 @@ function buildInkDecorations(view, rules) {
       const group = Math.max(0, Math.min(9, Number(rule.group) || 0));
       let m;
       let guard = 0;
-      while ((m = re.exec(text)) && guard < 2000) {
+      while ((m = re.exec(scanText)) && guard < 2000) {
         guard += 1;
         if (!m[0]) {
           re.lastIndex += 1;
@@ -323,7 +468,7 @@ function buildInkDecorations(view, rules) {
             to = from + m[group].length;
           }
         }
-        if (to > from && to - from <= 2000 && !inRanges(code, from, to)) {
+        if (to > from && to - from <= 2000 && !inRanges(code, from, to) && !inRanges(machine, from, to)) {
           candidates.push({ from, to, priority: 2, style });
           count += 1;
         }
@@ -337,10 +482,10 @@ function buildInkDecorations(view, rules) {
     if (open === close) {
       let pos = 0;
       let previous = null;
-      while (pos < text.length && count < 4000) {
-        const found = text.indexOf(open, pos);
+      while (pos < scanText.length && count < 4000) {
+        const found = scanText.indexOf(open, pos);
         if (found < 0) break;
-        if (found > 0 && text[found - 1] === '\\') {
+        if (found > 0 && scanText[found - 1] === '\\') {
           pos = found + open.length;
           continue;
         }
@@ -360,14 +505,14 @@ function buildInkDecorations(view, rules) {
       }
     } else {
       let pos = 0;
-      while (pos < text.length && count < 4000) {
-        const start = text.indexOf(open, pos);
+      while (pos < scanText.length && count < 4000) {
+        const start = scanText.indexOf(open, pos);
         if (start < 0) break;
-        if (start > 0 && text[start - 1] === '\\') {
+        if (start > 0 && scanText[start - 1] === '\\') {
           pos = start + open.length;
           continue;
         }
-        const end = text.indexOf(close, start + open.length);
+        const end = scanText.indexOf(close, start + open.length);
         if (end < 0) break;
         if (end - start > 2000) {
           pos = start + open.length;
@@ -470,6 +615,7 @@ function noteLinkExtension(onOpen) {
         let m;
         re.lastIndex = 0;
         while ((m = re.exec(text))) {
+          if (m.index > 0 && text[m.index - 1] === '@' && mentionKindOf(m[2])) continue;
           marks.push(
             Decoration.replace({
               widget: new NoteLinkWidget(m[1], m[2], onOpen),
@@ -492,11 +638,131 @@ function findNoteLinkAt(view, pos) {
   const re = /\[([^\]\n]+)\]\(([^)\n]+?\.md(?:[?#][^)\n]*)?)\)/g;
   let m;
   while ((m = re.exec(line.text))) {
+    if (m.index > 0 && line.text[m.index - 1] === '@' && mentionKindOf(m[2])) continue;
     const from = line.from + m.index;
     const to = from + m[0].length;
     if (pos >= from && pos <= to) return m[2];
   }
   return null;
+}
+
+const MENTION_LINK_RE = /@\[([^\]\n]+)\]\(([^)\n]+)\)/g;
+
+function mentionKindOf(target) {
+  const value = String(target || '');
+  if (/^ink:doc\//i.test(value)) return 'note';
+  if (/^https?:\/\//i.test(value)) return 'url';
+  if (/^file:\/\//i.test(value)) return 'file';
+  return '';
+}
+
+function positionInCode(state, pos) {
+  try {
+    let node = syntaxTree(state).resolveInner(pos, 1);
+    for (let depth = 0; node && depth < 12; depth += 1, node = node.parent) {
+      if (node.name === 'FencedCode' || node.name === 'CodeBlock' || node.name === 'InlineCode') return true;
+    }
+  } catch (_) {
+    return false;
+  }
+  return false;
+}
+
+class MentionWidget extends WidgetType {
+  constructor(label, target, kind, active, onOpen) {
+    super();
+    this.label = label;
+    this.target = target;
+    this.kind = kind;
+    this.active = active;
+    this.onOpen = onOpen;
+  }
+  eq(other) {
+    return (
+      other instanceof MentionWidget &&
+      other.label === this.label &&
+      other.target === this.target &&
+      other.kind === this.kind &&
+      other.active === this.active
+    );
+  }
+  toDOM() {
+    const span = document.createElement('span');
+    span.className = `cm-mention${this.active ? ' cm-mention-active' : ''}`;
+    span.textContent = `@${this.label}`;
+    if (!this.active) return span;
+    span.title = this.target;
+    span.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    span.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.onOpen?.({ kind: this.kind, target: this.target, label: this.label });
+    });
+    return span;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function mentionExtension(onOpen, sourceRef) {
+  const plugin = ViewPlugin.fromClass(
+    class {
+      constructor(view) {
+        this.build(view);
+      }
+      build(view) {
+        if (sourceRef && sourceRef.source === true) {
+          this.decorations = Decoration.none;
+          this.atomic = Decoration.none;
+          return;
+        }
+        const text = view.state.doc.toString();
+        if (!text.includes('@[')) {
+          this.decorations = Decoration.none;
+          this.atomic = Decoration.none;
+          return;
+        }
+        const decorations = [];
+        const atomic = [];
+        MENTION_LINK_RE.lastIndex = 0;
+        let m;
+        while ((m = MENTION_LINK_RE.exec(text))) {
+          const kind = mentionKindOf(m[2]);
+          if (!kind) continue;
+          if (positionInCode(view.state, m.index)) continue;
+          const to = m.index + m[0].length;
+          const active = /^[ \u00a0\u3000]$/.test(text.charAt(to));
+          decorations.push(
+            Decoration.replace({
+              widget: new MentionWidget(m[1], m[2], kind, active, onOpen),
+            }).range(m.index, to)
+          );
+          atomic.push(Decoration.mark({}).range(m.index, to));
+        }
+        this.decorations = decorations.length ? Decoration.set(decorations, true) : Decoration.none;
+        this.atomic = atomic.length ? Decoration.set(atomic, true) : Decoration.none;
+      }
+      update(update) {
+        if (
+          update.docChanged ||
+          update.transactions.some((tr) => tr.effects.some((effect) => effect.is(richRefreshEffect)))
+        ) {
+          this.build(update.view);
+        }
+      }
+    },
+    { decorations: (v) => v.decorations }
+  );
+  return {
+    extensions: [
+      plugin,
+      EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic || Decoration.none),
+    ],
+  };
 }
 
 class InkImageWidget extends WidgetType {
@@ -675,7 +941,7 @@ class AnnotationMarkerWidget extends WidgetType {
     const snap = this.snapshot;
     const node = document.createElement('span');
     node.className = `cm-anno-marker-widget cm-anno-${snap.anchor}-widget${snap.active ? ' active' : ''}`;
-    node.textContent = snap.anchor === 'caret' ? '∧' : String(snap.index);
+    node.textContent = String(snap.index);
     node.style.setProperty('--anno-note-color', snap.color);
     node.dataset.annoId = snap.id;
     node.dataset.annoAnchor = snap.anchor;
@@ -723,6 +989,7 @@ function buildAnnotationFieldState(state, annotationRef, onOpenAnnotation) {
   if (!entries.length) return empty;
   const ranges = [];
   const atomicRanges = [];
+  const defaultColor = String(api.DEFAULT_COLOR || '#c8402f').toLowerCase();
   const activeId = annotationRef.mode ? annotationRef.activeId : null;
   const markerSpans = entries
     .map((entry) => ({ from: entry.markerFrom, to: entry.markerTo }))
@@ -730,6 +997,7 @@ function buildAnnotationFieldState(state, annotationRef, onOpenAnnotation) {
   for (const entry of entries) {
     const data = entry.data || {};
     const color = resolveMarkerColor(annotationRef, data);
+    const tinted = Boolean(color) && String(color).toLowerCase() !== defaultColor;
     const active = activeId === entry.id;
     atomicRanges.push(Decoration.mark({}).range(entry.markerFrom, entry.markerTo));
     if (annotationRef.mode) {
@@ -768,7 +1036,7 @@ function buildAnnotationFieldState(state, annotationRef, onOpenAnnotation) {
           if (to <= from) continue;
           ranges.push(
             Decoration.mark({
-              class: `cm-anno-range${active ? ' cm-anno-active' : ''}`,
+              class: `cm-anno-range${active ? ' cm-anno-active' : ''}${tinted ? ' cm-anno-custom-color' : ''}`,
               attributes: { style: `--anno-note-color:${color}` },
             }).range(from, to)
           );
@@ -1025,6 +1293,10 @@ export function createInkEditor({
   onDropFiles,
   onPasteFiles,
   onFormatState,
+  onOpenMention,
+  getMentionNotes,
+  pickMentionUrl,
+  pickMentionFile,
   docPath = '',
 }) {
   const ruleRef = { rules };
@@ -1045,6 +1317,306 @@ export function createInkEditor({
   let flashTimer = null;
   let view;
 
+  const mentionRef = {
+    open: false,
+    from: 0,
+    to: 0,
+    query: '',
+    activeIndex: 0,
+    items: [],
+    menu: null,
+  };
+
+  const makeEl = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  const mentionNotes = () => {
+    try {
+      return typeof getMentionNotes === 'function' ? getMentionNotes() || [] : [];
+    } catch (_) {
+      return [];
+    }
+  };
+
+  function mentionItems() {
+    const query = mentionRef.query.trim().toLocaleLowerCase();
+    const items = mentionNotes()
+      .filter((note) => note && note.docId)
+      .filter((note) => {
+        if (!query) return true;
+        return (
+          String(note.title || '').toLocaleLowerCase().includes(query) ||
+          String(note.path || '').toLocaleLowerCase().includes(query)
+        );
+      })
+      .slice(0, 8)
+      .map((note) => ({ type: 'note', docId: note.docId, title: note.title || '未命名便签' }));
+    items.push({ type: 'url', title: '网址…' });
+    items.push({ type: 'file', title: '本地文件…' });
+    return items;
+  }
+
+  function closeMentionMenu({ focus = false } = {}) {
+    if (!mentionRef.open && !mentionRef.menu) return;
+    mentionRef.open = false;
+    mentionRef.from = 0;
+    mentionRef.to = 0;
+    mentionRef.query = '';
+    mentionRef.activeIndex = 0;
+    mentionRef.items = [];
+    if (mentionRef.menu) {
+      mentionRef.menu.remove();
+      mentionRef.menu = null;
+    }
+    if (focus && view) view.focus();
+  }
+
+  function renderMentionMenu() {
+    const menu = mentionRef.menu;
+    if (!menu || !mentionRef.open) return;
+    menu.textContent = '';
+    menu.appendChild(
+      makeEl('div', 'cm-mention-head', mentionRef.query ? `@ 提及 · ${mentionRef.query}` : '@ 提及')
+    );
+    const list = makeEl('div', 'cm-mention-list');
+    if (!mentionRef.items.some((item) => item.type === 'note')) {
+      list.appendChild(
+        makeEl('div', 'cm-mention-empty', mentionRef.query ? '没有匹配的便签' : '工作区还没有便签')
+      );
+    }
+    mentionRef.items.forEach((item, index) => {
+      const row = makeEl('button', `cm-mention-item${index === mentionRef.activeIndex ? ' active' : ''}`);
+      row.type = 'button';
+      const kind = item.type === 'note' ? '便签' : item.type === 'url' ? '网址' : '文件';
+      row.appendChild(makeEl('span', `cm-mention-kind kind-${item.type}`, kind));
+      row.appendChild(makeEl('span', 'cm-mention-title', item.title));
+      row.addEventListener('mousedown', (event) => event.preventDefault());
+      row.addEventListener('click', () => {
+        chooseMentionItem(item).catch(() => {});
+      });
+      list.appendChild(row);
+    });
+    menu.appendChild(list);
+    menu.appendChild(makeEl('div', 'cm-mention-foot', '↑↓ 选择 · Enter 确认 · Esc 取消'));
+  }
+
+  function positionMentionMenu(attempt = 0) {
+    if (!mentionRef.open || !mentionRef.menu || !view) return;
+    let coords = null;
+    try {
+      coords = view.coordsAtPos(mentionRef.from);
+    } catch (_) {
+      coords = null;
+    }
+    if (!coords) {
+      if (attempt < 3) requestAnimationFrame(() => positionMentionMenu(attempt + 1));
+      else closeMentionMenu();
+      return;
+    }
+    const rect = mentionRef.menu.getBoundingClientRect();
+    const width = rect.width || 280;
+    const height = rect.height || 200;
+    const left = Math.min(Math.max(8, coords.left), Math.max(8, window.innerWidth - width - 8));
+    let top = coords.bottom + 6;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, coords.top - height - 6);
+    mentionRef.menu.style.left = `${left}px`;
+    mentionRef.menu.style.top = `${top}px`;
+  }
+
+  function openMentionMenu(from, to) {
+    if (!view || view.state.readOnly) return;
+    closeMentionMenu();
+    mentionRef.open = true;
+    mentionRef.from = from;
+    mentionRef.to = to;
+    mentionRef.query = view.state.sliceDoc(from + 1, to);
+    mentionRef.activeIndex = 0;
+    mentionRef.items = mentionItems();
+    const menu = makeEl('div', 'cm-mention-menu');
+    menu.addEventListener('mousedown', (event) => {
+      if (event.target === menu) event.preventDefault();
+    });
+    view.dom.appendChild(menu);
+    mentionRef.menu = menu;
+    renderMentionMenu();
+    positionMentionMenu();
+  }
+
+  function refreshMentionMenu() {
+    if (!mentionRef.open || !view) return;
+    const sel = view.state.selection.main;
+    if (!sel.empty) {
+      closeMentionMenu();
+      return;
+    }
+    const head = sel.head;
+    const from = mentionRef.from;
+    if (head < from + 1 || view.state.sliceDoc(from, from + 1) !== '@') {
+      closeMentionMenu();
+      return;
+    }
+    const query = view.state.sliceDoc(from + 1, head);
+    if (/[\s\r\n]/.test(query)) {
+      closeMentionMenu();
+      return;
+    }
+    if (query !== mentionRef.query) mentionRef.activeIndex = 0;
+    mentionRef.to = head;
+    mentionRef.query = query;
+    mentionRef.items = mentionItems();
+    if (mentionRef.activeIndex >= mentionRef.items.length) {
+      mentionRef.activeIndex = Math.max(0, mentionRef.items.length - 1);
+    }
+    renderMentionMenu();
+    positionMentionMenu();
+  }
+
+  function handleMentionUpdate(update) {
+    if (mentionRef.open) {
+      if (update.selectionSet && !update.docChanged) {
+        const sel = update.state.selection.main;
+        if (!sel.empty || sel.head !== mentionRef.to) {
+          closeMentionMenu();
+          return;
+        }
+      }
+      refreshMentionMenu();
+      return;
+    }
+    if (!update.docChanged || update.view.composing) return;
+    const sel = update.state.selection.main;
+    if (!sel.empty || sel.head <= 0) return;
+    const head = sel.head;
+    if (update.state.sliceDoc(head - 1, head) !== '@') return;
+    const before = head > 1 ? update.state.sliceDoc(head - 2, head - 1) : '';
+    if (before && /[\p{L}\p{N}_]/u.test(before)) return;
+    if (positionInCode(update.state, head - 1)) return;
+    openMentionMenu(head - 1, head);
+  }
+
+  function mentionKey(key) {
+    if (!mentionRef.open) return false;
+    if (key === 'Escape') {
+      closeMentionMenu({ focus: true });
+      return true;
+    }
+    const items = mentionRef.items;
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      if (!items.length) return true;
+      const delta = key === 'ArrowDown' ? 1 : -1;
+      mentionRef.activeIndex = (mentionRef.activeIndex + delta + items.length) % items.length;
+      renderMentionMenu();
+      const active = mentionRef.menu?.querySelector('.cm-mention-item.active');
+      if (active) active.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+    if (key === 'Enter') {
+      const item = items[mentionRef.activeIndex];
+      if (item) chooseMentionItem(item).catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
+  function normalizeMentionUrl(raw) {
+    const value = String(raw || '').trim();
+    if (!value) return null;
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+      return url;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function mentionUrlLabel(url) {
+    let label = `${url.hostname}${url.pathname && url.pathname !== '/' ? url.pathname : ''}`;
+    try {
+      label = decodeURI(label);
+    } catch (_) {
+      label = url.hostname;
+    }
+    label = label.replace(/\/+$/, '');
+    if (label.length > 60) label = `${label.slice(0, 57)}…`;
+    return label || url.href;
+  }
+
+  function encodeMentionTarget(value) {
+    return String(value).replace(/[()]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+  }
+
+  function fileMentionTarget(nativePath) {
+    const normalized = String(nativePath || '').replace(/\\/g, '/');
+    const rooted = normalized.startsWith('/') ? normalized : `/${normalized}`;
+    const encoded = rooted
+      .split('/')
+      .map((segment) => encodeURIComponent(segment))
+      .join('/')
+      .replace(/%3A/gi, ':');
+    return `file://${encoded}`;
+  }
+
+  function insertMention(from, to, label, target) {
+    if (!view) return;
+    const length = view.state.doc.length;
+    const start = Math.max(0, Math.min(length, from));
+    const end = Math.max(start, Math.min(length, to));
+    if (view.state.sliceDoc(start, Math.min(length, start + 1)) !== '@') return;
+    const cleanLabel =
+      String(label || '')
+        .replace(/[\[\]\r\n]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || '链接';
+    const text = `@[${cleanLabel}](${target}) `;
+    closeMentionMenu();
+    view.dispatch({
+      changes: { from: start, to: end, insert: text },
+      selection: { anchor: start + text.length },
+      scrollIntoView: true,
+      userEvent: 'input.mention',
+    });
+    view.focus();
+  }
+
+  async function chooseMentionItem(item) {
+    if (!item || !view) return;
+    const from = mentionRef.from;
+    const to = mentionRef.to;
+    const query = mentionRef.query;
+    if (item.type === 'note') {
+      insertMention(from, to, item.title, `ink:doc/${encodeURIComponent(item.docId)}`);
+      return;
+    }
+    closeMentionMenu();
+    if (item.type === 'url') {
+      const raw = typeof pickMentionUrl === 'function' ? await pickMentionUrl(query) : null;
+      const url = normalizeMentionUrl(raw);
+      if (!url) return;
+      insertMention(from, to, mentionUrlLabel(url), encodeMentionTarget(url.href));
+      return;
+    }
+    if (item.type === 'file') {
+      const picked = typeof pickMentionFile === 'function' ? await pickMentionFile() : null;
+      if (!picked || !picked.path) return;
+      const name = picked.name || String(picked.path).split(/[\\/]/).pop() || '文件';
+      insertMention(from, to, name, fileMentionTarget(picked.path));
+    }
+  }
+
+  const closeMentionOnOutside = (event) => {
+    if (!mentionRef.open) return;
+    if (mentionRef.menu && mentionRef.menu.contains(event.target)) return;
+    closeMentionMenu();
+  };
+  const repositionMention = () => {
+    if (mentionRef.open) positionMentionMenu();
+  };
+
   const applyReadOnlyState = () => {
     if (!view) return;
     view.dispatch({
@@ -1057,6 +1629,7 @@ export function createInkEditor({
 
   const annotation = annotationStateField(annotationRef, onOpenAnnotation);
   const richHiding = createRichHiding(symbolsRef);
+  const mention = mentionExtension(onOpenMention, symbolsRef);
   const formatCommands = createFormatCommands({ getView: () => view });
   const flashField = StateField.define({
     create: () => Decoration.none,
@@ -1082,6 +1655,7 @@ export function createInkEditor({
     baseTheme,
     inkHighlightExtension(ruleRef),
     noteLinkExtension(onOpenLink),
+    ...mention.extensions,
     imageDecorationsField({ resolveImage, onImageClick, docPathRef }),
     ...annotation.extensions,
     flashField,
@@ -1103,6 +1677,13 @@ export function createInkEditor({
       EditorView.editable.of(true),
       EditorState.readOnly.of(false),
     ]),
+    ViewPlugin.fromClass(
+      class {
+        update(update) {
+          handleMentionUpdate(update);
+        }
+      }
+    ),
     EditorView.contentAttributes.of({
       spellcheck: 'false',
       autocorrect: 'off',
@@ -1224,6 +1805,10 @@ export function createInkEditor({
       },
     }),
     keymap.of([
+      { key: 'ArrowDown', run: () => mentionKey('ArrowDown') },
+      { key: 'ArrowUp', run: () => mentionKey('ArrowUp') },
+      { key: 'Enter', run: () => mentionKey('Enter') },
+      { key: 'Escape', run: () => mentionKey('Escape') },
       ...annotationKeymap(annotation.field),
       ...closeBracketsKeymap,
       ...defaultKeymap,
@@ -1312,6 +1897,10 @@ export function createInkEditor({
     parent,
   });
 
+  document.addEventListener('mousedown', closeMentionOnOutside);
+  window.addEventListener('resize', repositionMention);
+  view.scrollDOM.addEventListener('scroll', repositionMention, { passive: true });
+
   function refreshLocale() {
     if (!view) return;
     view.dispatch({
@@ -1377,6 +1966,7 @@ export function createInkEditor({
     },
     getContent: () => view.state.doc.toString(),
     setDoc(next) {
+      closeMentionMenu();
       suppress = true;
       const state = EditorState.create({
         doc: String(next ?? ''),
@@ -1699,6 +2289,9 @@ export function createInkEditor({
     destroy() {
       clearTimeout(flashTimer);
       flashTimer = null;
+      closeMentionMenu();
+      document.removeEventListener('mousedown', closeMentionOnOutside);
+      window.removeEventListener('resize', repositionMention);
       view.destroy();
     },
   };

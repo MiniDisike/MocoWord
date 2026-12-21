@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-20T14:31:20.983Z",
-  "count": 2025,
+  "count": 2027,
   "patternCount": 309,
   "entries": [
     {
@@ -14,6 +14,13 @@
       "key": "—— 正则规则优先。",
       "files": [
         "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。",
+      "files": [
+        "src/index.html"
       ],
       "occurrences": 1
     },
@@ -9998,6 +10005,13 @@
       "key": "文档以普通 Markdown 保存，便于外部编辑与备份",
       "files": [
         "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "文档与资料分离的本地写作台 · 多文共享资料库",
+      "files": [
+        "src/index.html"
       ],
       "occurrences": 1
     },

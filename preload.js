@@ -159,6 +159,8 @@ contextBridge.exposeInMainWorld('ink', {
   reportActivity: () => ipcRenderer.send('app:activity'),
   showInFolder: (filePath) => invoke('shell:show-file', filePath),
   openExternal: (url) => invoke('shell:open-external', url),
+  pickMentionFile: () => invoke('mention:pick-file'),
+  previewMentionFile: (fileUrl) => invoke('mention:preview-file', fileUrl),
   writeClipboard: (text) => invoke('clipboard:write', text),
   readClipboard: () => invoke('clipboard:read'),
   flushDone: () => ipcRenderer.send('app:flush-done'),

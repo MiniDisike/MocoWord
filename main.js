@@ -19,7 +19,7 @@ const {
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
-const { pathToFileURL } = require('url');
+const { pathToFileURL, fileURLToPath } = require('url');
 const { createSettingsStore } = require('./main/settings');
 const { WorkspaceManager, VaultWorkspace } = require('./main/workspace');
 const metaStorage = require('./main/meta-storage');
@@ -1725,4 +1725,126 @@ wrap('shell:open-external', async (rawUrl) => {
   }
   await shell.openExternal(parsed.href);
   return { ok: true };
+});
+
+const MENTION_IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.avif']);
+const MENTION_IMAGE_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.avif': 'image/avif',
+};
+const MENTION_TEXT_EXT = new Set([
+  '.md', '.markdown', '.txt', '.text', '.json', '.jsonc', '.csv', '.tsv', '.log',
+  '.ini', '.cfg', '.conf', '.xml', '.yaml', '.yml', '.html', '.htm', '.css',
+  '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.py', '.rs', '.go', '.java',
+  '.c', '.h', '.cpp', '.hpp', '.sh', '.ps1', '.bat', '.sql', '.toml', '.env',
+]);
+const MAX_MENTION_TEXT_BYTES = 2 * 1024 * 1024;
+const MAX_MENTION_IMAGE_BYTES = 12 * 1024 * 1024;
+const mentionApprovedFiles = new Set();
+
+wrap('mention:pick-file', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    title: tr('选择要提及的文件'),
+    properties: ['openFile'],
+  });
+  if (result.canceled || !result.filePaths[0]) return { canceled: true };
+  const filePath = path.resolve(result.filePaths[0]);
+  mentionApprovedFiles.add(filePath);
+  return { path: filePath, name: path.basename(filePath) };
+});
+
+wrap('mention:preview-file', async (fileUrl) => {
+  if (typeof fileUrl !== 'string' || !/^file:/i.test(fileUrl)) {
+    const err = new Error('文件路径无效');
+    err.code = 'invalid-path';
+    throw err;
+  }
+  let parsed;
+  try {
+    parsed = new URL(fileUrl);
+  } catch (_) {
+    const err = new Error('文件路径无效');
+    err.code = 'invalid-path';
+    throw err;
+  }
+  if (parsed.protocol !== 'file:') {
+    const err = new Error('文件路径无效');
+    err.code = 'invalid-path';
+    throw err;
+  }
+  let filePath;
+  try {
+    filePath = fileURLToPath(parsed);
+  } catch (_) {
+    const err = new Error('文件路径无效');
+    err.code = 'invalid-path';
+    throw err;
+  }
+  if (!path.isAbsolute(filePath)) {
+    const err = new Error('文件路径无效');
+    err.code = 'invalid-path';
+    throw err;
+  }
+  if (!mentionApprovedFiles.has(filePath)) {
+    const answer = await dialog.showMessageBox(win, {
+      type: 'question',
+      buttons: ['取消', '打开'],
+      defaultId: 1,
+      cancelId: 0,
+      title: tr('打开本地文件'),
+      message: tr('文档里链接了一个本地文件，是否读取并预览？'),
+      detail: filePath,
+    });
+    if (answer.response !== 1) return { canceled: true, path: filePath };
+    mentionApprovedFiles.add(filePath);
+  }
+  const stat = await fsp.stat(filePath);
+  if (!stat.isFile()) {
+    const err = new Error('只能预览文件');
+    err.code = 'invalid-path';
+    throw err;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const name = path.basename(filePath);
+  if (MENTION_IMAGE_EXT.has(ext)) {
+    if (stat.size > MAX_MENTION_IMAGE_BYTES) {
+      return { kind: 'image', name, path: filePath, size: stat.size, tooLarge: true };
+    }
+    const buffer = await fsp.readFile(filePath);
+    return {
+      kind: 'image',
+      name,
+      path: filePath,
+      size: stat.size,
+      dataUrl: `data:${MENTION_IMAGE_MIME[ext] || 'image/png'};base64,${buffer.toString('base64')}`,
+    };
+  }
+  if (MENTION_TEXT_EXT.has(ext)) {
+    const length = Math.min(stat.size, MAX_MENTION_TEXT_BYTES);
+    const handle = await fsp.open(filePath, 'r');
+    let text = '';
+    try {
+      const buffer = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(buffer, 0, length, 0);
+      text = buffer.subarray(0, bytesRead).toString('utf8').replace(/^\uFEFF/, '');
+    } finally {
+      await handle.close();
+    }
+    return {
+      kind: 'text',
+      name,
+      path: filePath,
+      size: stat.size,
+      ext,
+      text,
+      truncated: stat.size > MAX_MENTION_TEXT_BYTES,
+    };
+  }
+  return { kind: 'other', name, path: filePath, size: stat.size, ext };
 });
