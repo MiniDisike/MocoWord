@@ -1194,7 +1194,7 @@ function thesaurusSenseInfo(group) {
     gloss: reverse
       ? '其他词条的贴切近义里也收录了本词'
       : reference
-        ? '墨刻近义词暂未收录，以下为词林参考，请结合语境斟酌'
+        ? '以下为词林参考，请结合语境斟酌'
         : group.gloss,
   };
 }

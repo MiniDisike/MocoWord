@@ -339,7 +339,7 @@ async function openWord(app, text, from, to) {
     assert.strictEqual(orangeDom.closeCount, 0, '词林兜底不得出现贴切近义');
     assert(orangeDom.nearCount > 0, '词林兜底有相近词');
     assert(orangeDom.tierHeads.some((t) => t.includes('词林参考')), '词林参考分组头');
-    assert(orangeDom.sense.includes('暂未收录') && orangeDom.sense.includes('斟酌'), '词林参考提示语');
+    assert(orangeDom.sense.includes('词林参考') && orangeDom.sense.includes('斟酌') && !orangeDom.sense.includes('暂未收录'), '词林参考提示语');
 
     console.log('--- 纸张主题颜色适配 ---');
     await app.evaluate(`document.body.dataset.theme = 'paper';`);

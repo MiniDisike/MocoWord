@@ -12,6 +12,7 @@ sample/
 test/shots/
 test/out/
 test/tmp-*.js
+resources/dict/tools/_expand-*/
 locales/_mt-cache.json
 locales/_override-mt-cache.json
 locales/_build-report.json

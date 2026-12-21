@@ -10,6 +10,9 @@
 }
 
 :root {
+  color-scheme: dark;
+  --bg: #0f1217;
+  --text: #d9d4c9;
   --ui-font: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --serif-font: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
   --editor-font: "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
