@@ -23,10 +23,12 @@ const {
   formatTimestamp,
 } = require('./util');
 const vaultCrypto = require('./crypto');
+const sidecar = require('./sidecar');
 const annotations = require('../shared/annotations');
 const imageRefs = require('../shared/image-refs');
 const imageAssets = require('./assets');
 const backupService = require('./backup');
+const bundle = require('./bundle');
 const importer = require('./importer');
 const recovery = require('./recovery');
 const { getKeyBroker } = require('./key-broker');
@@ -47,6 +49,7 @@ const META_README = `MocoWord / 墨刻 · .inkwell
 本文件夹由 MocoWord（墨刻）在打开工作区时自动创建，用来存放这个工作区的配套资料，而不是你的正文：
 - project.json：工作区清单（文档列表、顺序、标题与工作区设置）
 - versions/：文档的历史版本
+- sidecar/：文档旁车资料（批注、图片样式等标记；正文文件保持干净）
 - trash/：回收站
 - recovery/：异常退出时留下的恢复草稿
 - 如果这是加密保险箱，文档、图片和附件也会以密文形式保存在这里
@@ -57,6 +60,7 @@ English
 This folder is created automatically by MocoWord when a workspace is opened. It stores supporting data for the workspace, not your documents themselves:
 - project.json: the workspace manifest (document list, order, titles and workspace settings)
 - versions/: document version history
+- sidecar/: per-document sidecar data (annotation and image markers; document files stay clean)
 - trash/: deleted items
 - recovery/: crash-recovery drafts
 - For an encrypted vault, documents, images and attachments are stored here as ciphertext as well
@@ -383,12 +387,191 @@ class BaseWorkspace {
     this._watchPaths = new Set();
     this._watchManifest = false;
     this._watchCallback = null;
+    this._sidecarPending = new Map();
   }
 
   ensureWritable() {
     if (this.readOnly) {
       const err = new Error('只读备份不能修改内容');
       err.code = 'read-only';
+      throw err;
+    }
+  }
+
+  sidecarDir() {
+    return path.join(this.metaDir, 'sidecar');
+  }
+
+  sidecarFile(doc) {
+    const ext = this.type === 'vault' ? '.enc' : '.json';
+    return path.join(this.sidecarDir(), `${doc.id}${ext}`);
+  }
+
+  async readSidecarRaw(doc) {
+    try {
+      return await fsp.readFile(this.sidecarFile(doc), 'utf8');
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    }
+  }
+
+  async writeSidecarRaw(doc, text) {
+    await fsp.mkdir(this.sidecarDir(), { recursive: true });
+    await atomicWriteFile(this.sidecarFile(doc), text);
+  }
+
+  async removeSidecarRaw(doc) {
+    try {
+      await fsp.unlink(this.sidecarFile(doc));
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+  }
+
+  async stageSidecarToTrash(doc, batchId) {
+    const source = this.sidecarFile(doc);
+    try {
+      await fsp.stat(source);
+    } catch (_) {
+      return '';
+    }
+    const rel = posixJoin(batchId, '.sidecar', path.basename(source));
+    const target = safeJoin(this.trashRoot(), rel);
+    await fsp.mkdir(path.dirname(target), { recursive: true });
+    await fsp.copyFile(source, target);
+    return rel;
+  }
+
+  async restoreSidecarFromTrash(entry) {
+    if (!entry || !entry.sidecarRel || !entry.docId) return;
+    const from = safeJoin(this.trashRoot(), entry.sidecarRel);
+    const to = this.sidecarFile({ id: entry.docId });
+    await fsp.mkdir(path.dirname(to), { recursive: true });
+    await fsp.copyFile(from, to);
+  }
+
+  async decodeSidecar(raw) {
+    return JSON.parse(raw);
+  }
+
+  async encodeSidecar(payload) {
+    return JSON.stringify(payload, null, 2);
+  }
+
+  async readSidecarPayload(doc) {
+    let raw = null;
+    try {
+      raw = await this.readSidecarRaw(doc);
+    } catch (err) {
+      return { payload: null, raw: null, error: err.message || String(err) };
+    }
+    if (raw === null) return { payload: null, raw: null, error: null };
+    try {
+      const payload = await this.decodeSidecar(raw, doc);
+      if (!payload || typeof payload !== 'object' || !Array.isArray(payload.markers)) {
+        return { payload: null, raw, error: '旁车资料格式不正确' };
+      }
+      return { payload, raw, error: null };
+    } catch (err) {
+      return { payload: null, raw, error: err.message || String(err) };
+    }
+  }
+
+  async applySidecarOnRead(doc, content) {
+    const old = await this.readSidecarPayload(doc);
+    if (old.error && !old.payload) {
+      return { content, warnings: [{ code: 'sidecar-corrupt', count: 0 }] };
+    }
+    if (!old.payload || !old.payload.markers.length) {
+      this._sidecarPending.delete(doc.id);
+      return { content, warnings: [] };
+    }
+    if (old.payload.docId && old.payload.docId !== doc.id) {
+      const pending = new Map();
+      for (const marker of old.payload.markers) {
+        if (marker && marker.raw) pending.set(sidecar.markerKey(marker), marker);
+      }
+      this._sidecarPending.set(doc.id, pending);
+      return {
+        content,
+        warnings: [{ code: 'sidecar-foreign', count: old.payload.markers.length }],
+      };
+    }
+    const result = sidecar.applyToText(content, old.payload, { docTitle: doc.title });
+    const pending = new Map();
+    for (const marker of result.unplaced) pending.set(sidecar.markerKey(marker), marker);
+    this._sidecarPending.set(doc.id, pending);
+    const warnings = [];
+    if (result.unplaced.length) {
+      warnings.push({
+        code: 'sidecar-unplaced',
+        count: result.unplaced.length,
+        markers: sidecar.summarizeUnplaced(result.unplaced),
+      });
+    }
+    return { content: result.content, warnings };
+  }
+
+  async prepareSidecarForWrite(doc, content) {
+    const split = sidecar.splitContent(content);
+    const old = await this.readSidecarPayload(doc);
+    const pending = this._sidecarPending.get(doc.id) || new Map();
+    const nextPending = new Map();
+    const keys = new Set(split.markers.map((marker) => sidecar.markerKey(marker)));
+    const carried = [];
+    for (const marker of old.payload?.markers || []) {
+      if (!marker || typeof marker.raw !== 'string' || !marker.raw) continue;
+      const key = sidecar.markerKey(marker);
+      if (keys.has(key)) continue;
+      if (!pending.has(key) && marker.unplaced !== true) continue;
+      carried.push({ ...marker, unplaced: true });
+      nextPending.set(key, marker);
+    }
+    this._sidecarPending.set(doc.id, nextPending);
+    const payload = sidecar.buildPayload(doc.id, split.clean, [...split.markers, ...carried]);
+    return {
+      content: split.clean,
+      payload: payload.markers.length ? payload : null,
+      previousRaw: old.raw,
+      previousError: old.error,
+    };
+  }
+
+  async readDocFile(doc) {
+    const data = await this.readDocFileRaw(doc);
+    const applied = await this.applySidecarOnRead(doc, data.content);
+    return { ...data, content: applied.content, sidecarWarnings: applied.warnings };
+  }
+
+  async writeDocFile(doc, content, options = {}) {
+    this.ensureWritable();
+    const prepared = await this.prepareSidecarForWrite(doc, content);
+    if (prepared.previousError && prepared.previousRaw !== null) {
+      try {
+        await fsp.mkdir(this.sidecarDir(), { recursive: true });
+        await atomicWriteFile(
+          path.join(this.sidecarDir(), `${doc.id}.corrupt-${Date.now()}.json`),
+          prepared.previousRaw
+        );
+      } catch (_) {
+        
+      }
+    }
+    if (prepared.payload) {
+      await this.writeSidecarRaw(doc, await this.encodeSidecar(prepared.payload, doc));
+    } else if (prepared.previousRaw !== null) {
+      await this.removeSidecarRaw(doc);
+    }
+    try {
+      await this.writeDocFileRaw(doc, prepared.content, options);
+    } catch (err) {
+      try {
+        if (prepared.previousRaw !== null) await this.writeSidecarRaw(doc, prepared.previousRaw);
+        else await this.removeSidecarRaw(doc);
+      } catch (_) {
+        
+      }
       throw err;
     }
   }
@@ -1501,7 +1684,12 @@ class BaseWorkspace {
       bom: data.bom === true,
     };
     this._cache.set(docId, payload);
-    return { ...payload, hash: hashText(data.content), doc: this.publicDoc(doc) };
+    return {
+      ...payload,
+      hash: hashText(data.content),
+      doc: this.publicDoc(doc),
+      sidecarWarnings: Array.isArray(data.sidecarWarnings) ? data.sidecarWarnings : [],
+    };
   }
 
   publicDoc(doc) {
@@ -2806,6 +2994,7 @@ class BaseWorkspace {
           updatedAt: doc.updatedAt,
           size: copy.size,
           trashRel: copy.trashRel,
+          sidecarRel: copy.sidecarRel || '',
           note: note
             ? {
                 id: note.id,
@@ -2850,6 +3039,13 @@ class BaseWorkspace {
         } catch (_) {
           
         }
+        if (copy.sidecarRel) {
+          try {
+            await this.removeTrashFile(copy.sidecarRel);
+          } catch (_) {
+            
+          }
+        }
       }
       for (const { copy } of stagedAssets) {
         try {
@@ -2884,6 +3080,13 @@ class BaseWorkspace {
           await this.removeTrashFile(copy.trashRel);
         } catch (_) {
           
+        }
+        if (copy.sidecarRel) {
+          try {
+            await this.removeTrashFile(copy.sidecarRel);
+          } catch (_) {
+            
+          }
         }
       }
       for (const { copy } of stagedAssets) {
@@ -2956,6 +3159,13 @@ class BaseWorkspace {
           await this.removeTrashFile(copy.trashRel);
         } catch (_) {
           
+        }
+        if (copy.sidecarRel) {
+          try {
+            await this.removeTrashFile(copy.sidecarRel);
+          } catch (_) {
+            
+          }
         }
       }
       for (const { asset, copy } of stagedAssets) {
@@ -3584,6 +3794,7 @@ class BaseWorkspace {
       encoding: data.encoding || 'utf8',
       eol: data.eol || '\n',
       bom: data.bom === true,
+      sidecarWarnings: Array.isArray(data.sidecarWarnings) ? data.sidecarWarnings : [],
     };
   }
 
@@ -4186,6 +4397,139 @@ class BaseWorkspace {
     };
   }
 
+  async exportDocumentBundle(docId, outPath, options = {}) {
+    const doc = this.manifest.docs[docId];
+    if (!doc) throw new Error('文档不存在');
+    const data = await this.readDocFile(doc);
+    const split = sidecar.splitContent(data.content);
+    const old = await this.readSidecarPayload(doc);
+    const keys = new Set(split.markers.map((marker) => sidecar.markerKey(marker)));
+    const carried = (old.payload?.markers || []).filter(
+      (marker) => marker && marker.raw && !keys.has(sidecar.markerKey(marker))
+    );
+    const payload = sidecar.buildPayload(doc.id, split.clean, [...split.markers, ...carried]);
+    const assets = [];
+    const seen = new Set();
+    for (const image of imageRefs.findImages(data.content)) {
+      const rel = imageRefs.resolveImagePath(doc.path, image.src);
+      if (!rel) continue;
+      const asset = this.assetByPath(rel);
+      if (!asset || seen.has(asset.id)) continue;
+      seen.add(asset.id);
+      try {
+        assets.push({
+          name: String(asset.path).replace(/^assets\//, ''),
+          data: await this.readAssetFile(asset),
+        });
+      } catch (_) {
+        
+      }
+    }
+    const mainFile = posixBasename(doc.path) || `${doc.title || 'document'}.md`;
+    const result = await bundle.createDocumentBundle({
+      outPath,
+      mainFile,
+      mainContent: split.clean,
+      sidecar: payload.markers.length ? payload : null,
+      assets,
+      meta: {
+        doc: { title: doc.title, type: doc.type, path: doc.path },
+        source: { app: 'MocoWord', workspace: this.type },
+      },
+    });
+    return { ...result, doc: this.publicDoc(doc) };
+  }
+
+  async importDocumentBundle(filePath, { parent = '', type = null } = {}) {
+    this.ensureWritable();
+    const parsed = await bundle.readDocumentBundle(filePath);
+    const declaredType = parsed.metadata?.doc?.type;
+    const docType = type || (declaredType === 'research' ? 'research' : declaredType === 'note' ? 'note' : 'chapter');
+    const name = sanitizeEntryName(parsed.mainFile || '导入文档.md', { isFile: true }) || '导入文档.md';
+    const targetParent =
+      parent === null || parent === undefined
+        ? docType === 'research'
+          ? '资料'
+          : docType === 'note'
+            ? '便签'
+            : this.manifest.volumes.length
+              ? this.volumeFolder(this.manifest.volumes[0])
+              : ''
+        : parent;
+    const created = await this.createDoc({
+      parent: targetParent,
+      name,
+      type: docType,
+      content: parsed.mainContent || '',
+    });
+    const doc = created.doc;
+    const replacements = [];
+    const failedAssets = [];
+    let importedAssets = 0;
+    for (const asset of parsed.assets) {
+      try {
+        const imported = await this.importImageBuffer({
+          docId: doc.id,
+          name: posixBasename(String(asset.name || 'image.png')),
+          data: asset.data,
+        });
+        importedAssets += 1;
+        const rel = String(asset.name || '').replace(/^assets\//, '');
+        if (!rel) continue;
+        replacements.push([`/assets/${rel}`, `/${imported.path}`]);
+        replacements.push([`assets/${rel}`, imported.path]);
+      } catch (_) {
+        failedAssets.push(posixBasename(String(asset.name || 'image.png')));
+      }
+    }
+    replacements.sort((a, b) => b[0].length - a[0].length);
+    let content = parsed.mainContent || '';
+    for (const [from, to] of replacements) {
+      if (!from) continue;
+      content = content.split(from).join(to);
+    }
+    let warnings = [];
+    let unplacedMarkers = [];
+    if (failedAssets.length) warnings.push({ code: 'asset-failed', count: failedAssets.length });
+    if (parsed.sidecar && Array.isArray(parsed.sidecar.markers) && parsed.sidecar.markers.length) {
+      const applied = sidecar.applyToText(content, parsed.sidecar, { docTitle: doc.title });
+      content = applied.content;
+      unplacedMarkers = applied.unplaced;
+      if (applied.unplaced.length) {
+        warnings.push({ code: 'sidecar-unplaced', count: applied.unplaced.length });
+      }
+    }
+    const saved = await this.writeDoc({
+      docId: doc.id,
+      content,
+      encoding: 'utf8',
+      eol: '\n',
+      bom: false,
+    });
+    if (unplacedMarkers.length) {
+      const meta = this.manifest.docs[doc.id];
+      const old = await this.readSidecarPayload(meta);
+      const payload = old.payload || {
+        version: sidecar.SIDECAR_VERSION,
+        docId: doc.id,
+        markers: [],
+      };
+      const known = new Set((payload.markers || []).map((marker) => sidecar.markerKey(marker)));
+      for (const marker of unplacedMarkers) {
+        if (known.has(sidecar.markerKey(marker))) continue;
+        payload.markers.push({ ...marker, unplaced: true });
+      }
+      payload.updatedAt = new Date().toISOString();
+      await this.writeSidecarRaw(meta, await this.encodeSidecar(payload, meta));
+    }
+    return {
+      doc: saved.doc,
+      state: this.getPublicState(),
+      warnings,
+      assets: importedAssets,
+    };
+  }
+
   async copyDirectoryToBackup(targetRoot, sourceRoot, filter) {
     await fsp.mkdir(targetRoot, { recursive: true });
     await fsp.cp(sourceRoot, targetRoot, {
@@ -4597,7 +4941,7 @@ class NormalWorkspace extends BaseWorkspace {
     return skipped;
   }
 
-  async readDocFile(doc) {
+  async readDocFileRaw(doc) {
     const abs = safeJoin(this.root, doc.path);
     const buf = await fsp.readFile(abs);
     const decoded = decodeBuffer(buf);
@@ -4610,7 +4954,7 @@ class NormalWorkspace extends BaseWorkspace {
     };
   }
 
-  async writeDocFile(doc, content, { encoding = 'utf8', eol = '\n', bom = false } = {}) {
+  async writeDocFileRaw(doc, content, { encoding = 'utf8', eol = '\n', bom = false } = {}) {
     this.ensureWritable();
     const abs = safeJoin(this.root, doc.path);
     await fsp.mkdir(path.dirname(abs), { recursive: true });
@@ -4702,7 +5046,8 @@ class NormalWorkspace extends BaseWorkspace {
     const target = safeJoin(this.trashRoot(), trashRel);
     await fsp.mkdir(path.dirname(target), { recursive: true });
     await fsp.copyFile(from, target);
-    return { trashRel, size: stat.size };
+    const sidecarRel = await this.stageSidecarToTrash(doc, batchId);
+    return { trashRel, size: stat.size, sidecarRel };
   }
 
   async removeDocOriginal(doc) {
@@ -4713,6 +5058,7 @@ class NormalWorkspace extends BaseWorkspace {
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
     }
+    await this.removeSidecarRaw(doc);
   }
 
   async restoreDocCopy(entry, targetPath) {
@@ -4720,6 +5066,7 @@ class NormalWorkspace extends BaseWorkspace {
     const to = safeJoin(this.root, targetPath);
     await fsp.mkdir(path.dirname(to), { recursive: true });
     await fsp.copyFile(from, to);
+    await this.restoreSidecarFromTrash(entry);
   }
 
   async removeRestoredDocCopy(entry, targetPath) {
@@ -5033,7 +5380,19 @@ class VaultWorkspace extends BaseWorkspace {
     this._dirtyManifest = false;
   }
 
-  async readDocFile(doc) {
+  async decodeSidecar(raw, doc) {
+    if (!this.keyHandle) throw new Error('保险箱已锁定');
+    const envelope = JSON.parse(raw);
+    return this.broker.decryptJson(this.keyHandle, envelope, `sidecar:${doc.id}`);
+  }
+
+  async encodeSidecar(payload, doc) {
+    if (!this.keyHandle) throw new Error('保险箱已锁定');
+    const envelope = await this.broker.encryptJson(this.keyHandle, payload, `sidecar:${doc.id}`);
+    return JSON.stringify(envelope);
+  }
+
+  async readDocFileRaw(doc) {
     const file = path.join(this.root, '.inkwell', 'docs', `${doc.id}.enc`);
     const envelope = JSON.parse(await fsp.readFile(file, 'utf8'));
     const payload = await this.broker.decryptJson(this.keyHandle, envelope, `doc:${doc.id}`);
@@ -5045,7 +5404,7 @@ class VaultWorkspace extends BaseWorkspace {
     };
   }
 
-  async writeDocFile(doc, content, { encoding = 'utf8', eol = '\n', bom = false } = {}) {
+  async writeDocFileRaw(doc, content, { encoding = 'utf8', eol = '\n', bom = false } = {}) {
     this.ensureWritable();
     const envelope = await this.broker.encryptJson(
       this.keyHandle,
@@ -5112,7 +5471,8 @@ class VaultWorkspace extends BaseWorkspace {
     const target = safeJoin(this.trashRoot(), trashRel);
     await fsp.mkdir(path.dirname(target), { recursive: true });
     await fsp.copyFile(from, target);
-    return { trashRel, size: stat.size };
+    const sidecarRel = await this.stageSidecarToTrash(doc, batchId);
+    return { trashRel, size: stat.size, sidecarRel };
   }
 
   async removeDocOriginal(doc) {
@@ -5121,6 +5481,7 @@ class VaultWorkspace extends BaseWorkspace {
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
     }
+    await this.removeSidecarRaw(doc);
   }
 
   async restoreDocCopy(entry) {
@@ -5128,6 +5489,7 @@ class VaultWorkspace extends BaseWorkspace {
     const to = path.join(this.root, '.inkwell', 'docs', `${entry.docId}.enc`);
     await fsp.mkdir(path.dirname(to), { recursive: true });
     await fsp.copyFile(from, to);
+    await this.restoreSidecarFromTrash(entry);
   }
 
   async removeRestoredDocCopy(entry) {
@@ -5408,6 +5770,7 @@ class VaultWorkspace extends BaseWorkspace {
     this.keyHandle = null;
     this.manifest = null;
     this._cache.clear();
+    this._sidecarPending.clear();
     if (handle && broker) {
       Promise.resolve(broker.destroy(handle)).catch(() => {});
     }

@@ -21,6 +21,7 @@
   const MAX_ANNOTATION_ENTRIES = 100000;
   const MAX_LINK_LABEL_CHARS = 80;
   const MAX_LINK_QUOTE_CHARS = 100000;
+  const MAX_SPANS = 500;
   const DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=\s]+$/i;
   
   const INLINE_MARKER_RE = /<!--\s*ink:anno\s+(\{.*?\})\s*-->/g;
@@ -78,6 +79,103 @@
     const raw = String(value ?? '').trim().slice(0, 32);
     if (!raw) return '';
     return /^#[0-9a-fA-F]{3,8}$/.test(raw) ? raw : '';
+  }
+
+  function normalizeSpans(raw, textLength) {
+    const length = Math.max(0, Math.round(Number(textLength) || 0));
+    if (!length) return [];
+    const out = [];
+    for (const item of Array.isArray(raw) ? raw : []) {
+      if (!item || typeof item !== 'object') continue;
+      const from = Math.round(Number(item.from));
+      const to = Math.round(Number(item.to));
+      const color = normalizeColor(item.color);
+      if (!Number.isFinite(from) || !Number.isFinite(to) || !color) continue;
+      const a = Math.max(0, Math.min(length, from));
+      const b = Math.max(0, Math.min(length, to));
+      if (b <= a) continue;
+      out.push({ from: a, to: b, color });
+    }
+    out.sort((a, b) => a.from - b.from || a.to - b.to);
+    const merged = [];
+    for (const span of out) {
+      const prev = merged[merged.length - 1];
+      const from = prev && span.from < prev.to ? prev.to : span.from;
+      if (span.to <= from) continue;
+      if (prev && prev.color === span.color && prev.to === from) prev.to = span.to;
+      else merged.push({ from, to: span.to, color: span.color });
+      if (merged.length >= MAX_SPANS) break;
+    }
+    return merged;
+  }
+
+  function spansToSegments(text, spans) {
+    const src = toText(text);
+    const list = normalizeSpans(spans, src.length);
+    const out = [];
+    let cursor = 0;
+    for (const span of list) {
+      if (span.from > cursor) out.push({ text: src.slice(cursor, span.from), color: '' });
+      out.push({ text: src.slice(span.from, span.to), color: span.color });
+      cursor = span.to;
+    }
+    if (cursor < src.length) out.push({ text: src.slice(cursor), color: '' });
+    return out;
+  }
+
+  function mapSpansThroughEdit(spans, editFrom, editTo, insertedLength) {
+    const first = Math.max(0, Math.round(Number(editFrom) || 0));
+    const last = Math.max(first, Math.round(Number(editTo) || 0));
+    const inserted = Math.max(0, Math.round(Number(insertedLength) || 0));
+    const delta = inserted - (last - first);
+    const out = [];
+    for (const span of Array.isArray(spans) ? spans : []) {
+      if (!span || typeof span !== 'object') continue;
+      let from = Math.round(Number(span.from));
+      let to = Math.round(Number(span.to));
+      const color = normalizeColor(span.color);
+      if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || !color) continue;
+      if (to <= first) {
+        
+      } else if (from >= last) {
+        from += delta;
+        to += delta;
+      } else {
+        if (from >= first && to <= last && !(from === first && to === last)) continue;
+        from = from < first ? from : first;
+        to = to > last ? to + delta : first + inserted;
+      }
+      if (to > from) out.push({ from, to, color });
+    }
+    return out;
+  }
+
+  function setSpanColor(spans, from, to, color, textLength) {
+    const length = Math.max(0, Math.round(Number(textLength) || 0));
+    const start = Math.max(0, Math.min(length, Math.round(Number(from) || 0)));
+    const end = Math.max(start, Math.min(length, Math.round(Number(to) || 0)));
+    const list = normalizeSpans(spans, length);
+    if (end <= start) return list;
+    const next = [];
+    for (const span of list) {
+      if (span.to <= start || span.from >= end) {
+        next.push(span);
+        continue;
+      }
+      if (span.from < start) next.push({ from: span.from, to: start, color: span.color });
+      if (span.to > end) next.push({ from: end, to: span.to, color: span.color });
+    }
+    const ink = normalizeColor(color);
+    if (ink) next.push({ from: start, to: end, color: ink });
+    return normalizeSpans(next, length);
+  }
+
+  function spanColorAt(spans, offset) {
+    const pos = Math.round(Number(offset) || 0);
+    for (const span of normalizeSpans(spans, Math.max(pos + 1, 0))) {
+      if (pos >= span.from && pos < span.to) return span.color;
+    }
+    return '';
   }
 
   function normalizeExternalUrl(value) {
@@ -249,14 +347,23 @@
 
   
 
-  function normalizeStyle(raw) {
+  function normalizeStyle(raw, textLength) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const style = {};
     const fontFamily = String(src.fontFamily || '').trim().slice(0, 200);
     if (fontFamily) style.fontFamily = fontFamily;
     if (Object.prototype.hasOwnProperty.call(src, 'color')) style.color = normalizeColor(src.color);
     if (Object.prototype.hasOwnProperty.call(src, 'background')) style.background = normalizeColor(src.background);
+    const spans = normalizeSpans(src.spans, textLength);
+    if (spans.length) style.spans = spans;
     return style;
+  }
+
+  function withSpans(style, spans) {
+    const next = { ...(style && typeof style === 'object' ? style : {}) };
+    if (Array.isArray(spans) && spans.length) next.spans = spans;
+    else delete next.spans;
+    return next;
   }
 
   function normalizeImages(raw) {
@@ -322,6 +429,7 @@
     let lineText = cleanMultiline(src.lineText);
     if (anchor === 'caret') quote = '';
     if (anchor === 'line' && !quote && lineText) quote = lineText;
+    const text = cleanMultiline(src.text);
     const rawId = typeof src.id === 'string' ? src.id.trim() : '';
     const data = {
       v: VERSION,
@@ -330,11 +438,11 @@
       quote,
       lineText,
       line: clampInt(src.line, 0, 100000000, 0),
-      text: cleanMultiline(src.text),
+      text,
       images: normalizeImages(src.images),
       links: normalizeLinks(src.links),
       refs: normalizeRefs(src.refs),
-      style: normalizeStyle(src.style),
+      style: normalizeStyle(src.style, text.length),
     };
     if (Number.isFinite(Number(src.column))) data.column = clampInt(src.column, 0, 1000000, 0);
     if (typeof src.createdAt === 'string' && src.createdAt) data.createdAt = src.createdAt.slice(0, 40);
@@ -941,18 +1049,36 @@
   }
 
   function remapInkLinks(text, docs) {
-    const src = toText(text);
+    return remapInkLinksWithSpans(text, docs, []).text;
+  }
+
+  function remapInkLinksWithSpans(text, docs, spans) {
+    let src = toText(text);
     const list = normalizeDocs(docs);
-    if (!list.length || src.indexOf('ink:doc/') < 0) return src;
-    return src.replace(LINK_RE, (whole, label, url) => {
-      const parsed = parseInkDocUrl(url);
-      if (!parsed) return whole;
+    if (!list.length || src.indexOf('ink:doc/') < 0) return { text: src, spans: Array.isArray(spans) ? spans : [] };
+    const edits = [];
+    LINK_RE.lastIndex = 0;
+    let m;
+    while ((m = LINK_RE.exec(src))) {
+      const parsed = parseInkDocUrl(m[2]);
+      if (!parsed) continue;
       const target = findDocForLink(parsed, list);
-      if (!target) return whole;
+      if (!target) continue;
       const newUrl = buildInkDocUrl({ docId: target.id, title: target.title, path: target.path, quote: parsed.quote });
-      const newLabel = parsed.quote ? formatLinkLabel(target.title, parsed.quote) : cleanLabel(target.title || label);
-      return `@[${cleanLabel(newLabel)}](${newUrl})`;
-    });
+      const newLabel = parsed.quote ? formatLinkLabel(target.title, parsed.quote) : cleanLabel(target.title || m[1]);
+      const insert = `@[${cleanLabel(newLabel)}](${newUrl})`;
+      if (insert === m[0]) continue;
+      edits.push({ from: m.index, to: m.index + m[0].length, insert });
+    }
+    if (!edits.length) return { text: src, spans: Array.isArray(spans) ? spans : [] };
+    let mapped = normalizeSpans(spans, src.length);
+    for (let i = edits.length - 1; i >= 0; i -= 1) {
+      const edit = edits[i];
+      mapped = mapSpansThroughEdit(mapped, edit.from, edit.to, edit.insert.length);
+      src = src.slice(0, edit.from) + edit.insert + src.slice(edit.to);
+      mapped = normalizeSpans(mapped, src.length);
+    }
+    return { text: src, spans: mapped };
   }
 
   
@@ -1171,12 +1297,15 @@
       for (const entry of entries) {
         const data = entry.data;
         const meta = effectiveMetaForEntry(info, entry, context);
+        const remapped = linkTargets
+          ? remapInkLinksWithSpans(data.text, linkTargets, data.style?.spans)
+          : { text: data.text, spans: data.style?.spans };
         const note = {
-          text: linkTargets ? remapInkLinks(data.text, linkTargets) : data.text,
+          text: remapped.text,
           images: data.images,
           links: data.links,
           refs: linkTargets ? remapRefs(data.refs, linkTargets) : data.refs,
-          style: data.style,
+          style: withSpans(data.style, remapped.spans),
         };
         
         const entryDoc = meta.chapterTitle
@@ -1686,10 +1815,12 @@
       }
       const entry = entries[idx];
       if (!entry || !entry.data) continue;
+      const remapped = remapInkLinksWithSpans(entry.data.text, docs, entry.data.style?.spans);
       let data = normalizeData({
         ...entry.data,
-        text: remapInkLinks(entry.data.text, docs),
+        text: remapped.text,
         refs: remapRefs(entry.data.refs, docs),
+        style: withSpans(entry.data.style, remapped.spans),
       });
       const count = (duplicateSeen.get(data.id) || 0) + 1;
       duplicateSeen.set(data.id, count);
@@ -1795,10 +1926,12 @@
     const edits = [];
     for (const entry of entries) {
       const data = entry.data;
+      const remapped = remapInkLinksWithSpans(data.text, list, data.style?.spans);
       const nextData = normalizeData({
         ...data,
-        text: remapInkLinks(data.text, list),
+        text: remapped.text,
         refs: remapRefs(data.refs, list),
+        style: withSpans(data.style, remapped.spans),
       });
       if (JSON.stringify(nextData) !== JSON.stringify(data)) {
         edits.push({ from: entry.markerFrom, to: entry.markerTo, insert: serializeMarker(nextData), order: edits.length });
@@ -1832,6 +1965,7 @@
     MAX_IMAGE_CHARS,
     MAX_ANNOTATION_ENTRIES,
     MAX_LINK_QUOTE_CHARS,
+    MAX_SPANS,
     newId,
     normalizeRefs,
     buildRefToken,
@@ -1847,6 +1981,11 @@
     lineNumberAt,
     normalizeColor,
     normalizeExternalUrl,
+    normalizeSpans,
+    spansToSegments,
+    mapSpansThroughEdit,
+    setSpanColor,
+    spanColorAt,
     normalizeData,
     normalizeMeta: normalizeData,
     serializeMarker,
@@ -1859,6 +1998,7 @@
     parseLineMarkers,
     stripLineMarkers,
     fenceLineFlags,
+    codeLineFlags,
     isLineInFence,
     parseAnnotations,
     countAnnotations,

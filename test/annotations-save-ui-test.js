@@ -19,6 +19,15 @@ function tmpDir(name) {
   return path.join(os.tmpdir(), `moke-anno-save-ui-${name}-${Date.now()}-${Math.random().toString(16).slice(2, 7)}`);
 }
 
+async function sidecarAnnotationCount(root, docId) {
+  const payload = JSON.parse(
+    await fsp.readFile(path.join(root, '.inkwell', 'sidecar', `${docId}.json`), 'utf8')
+  );
+  return A.countAnnotations(
+    payload.markers.filter((marker) => marker.kind === 'anno').map((marker) => marker.raw).join('\n')
+  );
+}
+
 async function findPage(port, timeoutMs = 30000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
@@ -219,7 +228,8 @@ async function testNormalSaveBarriers(base) {
     await app.waitFor(`!!document.querySelector('#status-save')?.textContent.includes('已保存')`, 3000, 'save status updated');
     await sleep(250);
     let disk = await fsp.readFile(data.ch1Path, 'utf8');
-    assert(disk.includes('Ctrl+S 新批注'), 'Ctrl+S flushed popup draft to disk immediately');
+    assert(!disk.includes('ink:anno'), 'main document stays clean after Ctrl+S');
+    assert.strictEqual(await sidecarAnnotationCount(data.root, data.ch1Id), 1, 'Ctrl+S flushed popup draft to sidecar');
     assert.strictEqual(await app.evaluate(`state.annotationPopup.dirty === false`), true, 'popup no longer dirty after Ctrl+S');
 
     console.log('--- Ctrl+W with uncommitted popup draft ---');
@@ -229,8 +239,10 @@ async function testNormalSaveBarriers(base) {
     await app.pressModKey('w', 'KeyW', 87);
     await app.waitFor(`!state.tabs.some((t) => t.docId === ${JSON.stringify(data.ch1Id)})`, 4000, 'ch1 tab closed');
     disk = await fsp.readFile(data.ch1Path, 'utf8');
-    assert(disk.includes('Ctrl+W 新批注'), 'Ctrl+W flushed and saved popup draft before closing tab');
-    assert.strictEqual(A.countAnnotations(disk), 1);
+    assert(!disk.includes('ink:anno'), 'main document stays clean after Ctrl+W');
+    const sidecarText = await fsp.readFile(path.join(data.root, '.inkwell', 'sidecar', `${data.ch1Id}.json`), 'utf8');
+    assert(sidecarText.includes('Ctrl+W 新批注'), 'Ctrl+W flushed and saved popup draft to sidecar');
+    assert.strictEqual(await sidecarAnnotationCount(data.root, data.ch1Id), 1);
     assert.strictEqual(await app.evaluate(`state.annotationPopup.open`), false, 'popup closed with tab');
     await app.evaluate(`openDoc(${JSON.stringify(data.ch1Id)}).then(() => true)`);
     await app.waitFor(`state.activeId === ${JSON.stringify(data.ch1Id)} && state.editor.getAnnotations().length === 1`, 5000, 'ch1 reopened with annotation');
@@ -255,7 +267,7 @@ async function testNormalSaveBarriers(base) {
     assert.strictEqual(second, 2);
     await app.waitFor(`document.querySelector('#annotation-count').textContent === '2'`, 3000, 'badge 2');
     await app.evaluate(`saveActiveTabNow().then(() => true)`);
-    assert.strictEqual(A.countAnnotations(await fsp.readFile(data.ch2Path, 'utf8')), 2);
+    assert.strictEqual(await sidecarAnnotationCount(data.root, data.ch2Id), 2);
     await app.click('.cm-anno-range-widget');
     await app.waitFor(`state.annotationPopup.open`, 3000, 'popup open before restore');
     const revArg = JSON.stringify({ ...version, id: version.id || version.revId });
@@ -265,7 +277,7 @@ async function testNormalSaveBarriers(base) {
     await app.waitFor(`window.__restoreDone === true`, 6000, 'restore finished');
     await app.waitFor(`state.editor.getAnnotations().length === 1 && document.querySelector('#annotation-count').textContent === '1'`, 4000, 'badge refreshed to 1 after restore');
     assert.strictEqual(await app.evaluate(`state.annotationPopup.open`), false, 'stale popup closed on version restore');
-    assert.strictEqual(A.countAnnotations(await fsp.readFile(data.ch2Path, 'utf8')), 1, 'restored version persisted');
+    assert.strictEqual(await sidecarAnnotationCount(data.root, data.ch2Id), 1, 'restored version persisted');
 
     console.log('--- load external version closes stale popup & refreshes badge ---');
     await app.click('.cm-anno-range-widget');
@@ -281,9 +293,9 @@ async function testNormalSaveBarriers(base) {
     await fsp.writeFile(data.ch2Path, externalMixed, 'utf8');
     await app.waitFor(`!!document.querySelector('#modal-root .modal-title')?.textContent.includes('外部文件已更新')`, 10000, 'external update modal');
     await app.clickText('#modal-root button', '载入外部版本');
-    await app.waitFor(`!state.annotationPopup.open && state.editor.getAnnotations().length === 2 && document.querySelector('#annotation-count').textContent === '2'`, 6000, 'external loaded: popup closed, badge 2');
+    await app.waitFor(`!state.annotationPopup.open && state.editor.getAnnotations().length === 3 && document.querySelector('#annotation-count').textContent === '3'`, 6000, 'external loaded: popup closed, badge 3');
     const extTexts = await app.evaluate(`state.editor.getAnnotations().map((a) => a.data.text).sort()`);
-    assert.deepStrictEqual(extTexts, ['外部改写后的批注', '外部新增第二条'].sort());
+    assert.deepStrictEqual(extTexts, ['外部改写后的批注', '外部新增第二条', '旧批注二'].sort());
     assert.strictEqual(A.countAnnotations(await fsp.readFile(data.ch2Path, 'utf8')), 2, 'external version persists');
     assert.deepStrictEqual(app.errors, [], `renderer errors: ${app.errors.join(' | ')}`);
     assert.deepStrictEqual(app.logs, [], `console errors: ${app.logs.join(' | ')}`);

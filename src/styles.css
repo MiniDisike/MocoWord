@@ -2212,7 +2212,31 @@ body[data-theme="paper"] .anno-count { color: #9d2d21; }
 .anno-pop-close:hover { background: var(--panel-3); color: var(--text); }
 .anno-file-input { display: none; }
 
+.anno-pop-editor { position: relative; }
+.anno-pop-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  padding: 12px 14px 10px;
+  border: 0;
+  font-family: var(--anno-note-font);
+  font-size: calc(var(--editor-size) * var(--anno-scale, 0.82));
+  line-height: var(--anno-note-line-height);
+  letter-spacing: var(--anno-note-letter);
+  font-style: var(--anno-note-italic);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: var(--anno-note-color);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .anno-pop-text {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   min-height: 104px;
@@ -2232,6 +2256,8 @@ body[data-theme="paper"] .anno-count { color: #9d2d21; }
   user-select: text;
   -webkit-user-select: text;
 }
+.anno-pop-text.has-overlay { -webkit-text-fill-color: transparent; }
+.anno-pop-text.has-overlay::placeholder { -webkit-text-fill-color: var(--text-3); color: var(--text-3); }
 .anno-pop-text::placeholder {
   color: var(--text-3);
   font-style: normal;

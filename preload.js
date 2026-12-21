@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld('ink', {
   externalDoc: (docId) => invoke('doc:external', docId),
   adoptExternalDoc: (docId) => invoke('doc:adopt-external', docId),
   saveDocCopy: (payload) => invoke('doc:save-copy', payload),
+  exportDocBundle: (docId) => invoke('bundle:export-doc', docId),
+  importDocBundle: (payload = {}) => invoke('bundle:import', payload),
 
   importLocations: () => invoke('importer:locations'),
   listImportDir: (dirPath) => invoke('importer:list-dir', dirPath),

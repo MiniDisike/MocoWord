@@ -1406,7 +1406,7 @@ function renderThesaurus() {
   const foot = h(
     'div',
     { class: 'thesaurus-foot' },
-    h('span', { class: 'thesaurus-foot-source', title: sourceLine }, `本地词典·${footName}`)
+    h('span', { class: 'thesaurus-foot-source', title: sourceLine }, trFormat('本地词典·{0}', [footName]))
   );
   popover.appendChild(foot);
   requestAnimationFrame(() => {
@@ -3517,6 +3517,19 @@ async function openDoc(docId, options = {}) {
     return;
   }
   const content = data.content || '';
+  const sidecarWarnings = Array.isArray(data.sidecarWarnings) ? data.sidecarWarnings : [];
+  const unplaced = sidecarWarnings.find((item) => item.code === 'sidecar-unplaced');
+  if (unplaced) {
+    toast(trFormat('{0} 条标记因正文被外部修改而暂未定位；它们仍保存在旁车资料中，不会丢失。', [unplaced.count]), {
+      type: 'info',
+      duration: 7000,
+    });
+  } else if (sidecarWarnings.some((item) => item.code === 'sidecar-corrupt')) {
+    toast('这篇文档的旁车资料无法读取，正文仍可正常打开；原旁车内容会在下次保存时另存备份。', {
+      type: 'error',
+      duration: 7000,
+    });
+  }
   tab = {
     docId,
     meta: { ...meta, ...(data.doc || {}) },
@@ -3537,6 +3550,55 @@ async function openDoc(docId, options = {}) {
     toast('已打开 30 个标签。关闭不用的标签可以保持流畅。', { duration: 4200 });
   }
   await activateTab(docId, options);
+}
+
+async function exportActiveDocBundle() {
+  const doc = activeDoc();
+  if (!doc) {
+    toast('请先打开要导出的文档', { type: 'info' });
+    return;
+  }
+  if (state.workspace?.type === 'vault') {
+    const ok = await confirmModal({
+      title: '导出明文资料包？',
+      message: '资料包会保存为保险箱外的明文文件（主文档、旁车资料与图片）。请妥善保管。',
+      confirmText: '继续导出',
+    });
+    if (!ok) return;
+  }
+  await saveTab(activeTab(), { silent: true });
+  const result = await bridge.exportDocBundle(doc.id);
+  if (!result || result.canceled) return;
+  if (result.error) {
+    toast(result.message || '导出资料包失败', { type: 'error' });
+    return;
+  }
+  toast(trFormat('资料包已导出：{0}', [result.path]), { type: 'success', duration: 5200 });
+}
+
+async function importDocBundle() {
+  const result = await bridge.importDocBundle({});
+  if (!result || result.canceled) return;
+  if (result.error) {
+    toast(result.message || '导入资料包失败', { type: 'error' });
+    return;
+  }
+  if (result.workspace) applyWorkspace(result.workspace);
+  else if (result.state) syncWorkspaceData(result.state);
+  if (result.doc?.id) await openDoc(result.doc.id);
+  const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+  const unplaced = warnings.find((item) => item.code === 'sidecar-unplaced');
+  const assetFailed = warnings.find((item) => item.code === 'asset-failed');
+  if (unplaced) {
+    toast(trFormat('资料包已导入，但有 {0} 条标记暂未定位；它们已保留在旁车资料中，不会丢失。', [unplaced.count]), {
+      type: 'info',
+      duration: 7000,
+    });
+  } else if (assetFailed) {
+    toast(trFormat('资料包已导入，但有 {0} 张图片未能恢复。', [assetFailed.count]), { type: 'info', duration: 6000 });
+  } else {
+    toast('资料包已导入', { type: 'success', duration: 2600 });
+  }
 }
 
 async function activateTab(docId, options = {}) {
@@ -4391,6 +4453,15 @@ async function processExternalQueue() {
         continue;
       }
       if (external?.error) continue;
+      const unplacedWarning = (external?.sidecarWarnings || []).find(
+        (warning) => warning.code === 'sidecar-unplaced'
+      );
+      if (unplacedWarning) {
+        toast(
+          trFormat('外部修改后有 {0} 条标记暂未定位；它们仍保存在旁车资料中，不会丢失。', [unplacedWarning.count]),
+          { type: 'info', duration: 6000 }
+        );
+      }
       if (external?.exists && external.hash && external.hash === tab.diskHash) continue;
       if (!item.info.force && item.info.reason !== 'save-conflict') {
         
@@ -7412,6 +7483,7 @@ function openAnnotationPopup(id) {
   root.hidden = false;
   applyAnnotationPopupStyle(popupState);
   syncAnnotationPopupControls(popupState);
+  renderAnnotationPopupText(popupState);
   renderAnnotationPopupMedia(popupState);
   positionAnnotationPopup(popupState);
   state.editor.setActiveAnnotation(id);
@@ -7436,6 +7508,7 @@ function closeAnnotationPopup({ flush = true, refocus = false } = {}) {
   if (flush) flushAnnotationPopup();
   if (popupState.timer) clearTimeout(popupState.timer);
   popupState.timer = null;
+  if (popupState.refs?.overlayObserver) popupState.refs.overlayObserver.disconnect();
   popupState.open = false;
   popupState.id = null;
   popupState.draft = null;
@@ -7507,6 +7580,80 @@ function scheduleAnnotationPopupCommit() {
   }, 160);
 }
 
+function popupSelectionRange(popupState) {
+  const ta = popupState.refs?.textarea;
+  if (!ta) return null;
+  const from = ta.selectionStart;
+  const to = ta.selectionEnd;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null;
+  return { from, to };
+}
+
+function popupSpanColorAt(popupState, offset) {
+  if (!annotationApi || !popupState.draft) return '';
+  return annotationApi.spanColorAt(popupState.draft.style?.spans, offset);
+}
+
+function setPopupSpanColor(popupState, from, to, color) {
+  if (!annotationApi || !popupState.draft) return;
+  const text = popupState.draft.text || '';
+  if (!popupState.draft.style) popupState.draft.style = {};
+  const spans = annotationApi.setSpanColor(popupState.draft.style.spans, from, to, color, text.length);
+  if (spans.length) popupState.draft.style.spans = spans;
+  else delete popupState.draft.style.spans;
+}
+
+function mapPopupSpansForEdit(popupState, prev, next) {
+  const style = popupState.draft?.style;
+  if (!annotationApi || !style || !Array.isArray(style.spans) || !style.spans.length || prev === next) return;
+  let prefix = 0;
+  const maxPrefix = Math.min(prev.length, next.length);
+  while (prefix < maxPrefix && prev[prefix] === next[prefix]) prefix += 1;
+  let suffix = 0;
+  const maxSuffix = Math.min(prev.length - prefix, next.length - prefix);
+  while (suffix < maxSuffix && prev[prev.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix += 1;
+  const spans = annotationApi.mapSpansThroughEdit(style.spans, prefix, prev.length - suffix, next.length - prefix - suffix);
+  const normalized = annotationApi.normalizeSpans(spans, next.length);
+  if (normalized.length) style.spans = normalized;
+  else delete style.spans;
+}
+
+function renderAnnotationPopupText(popupState) {
+  const refs = popupState.refs;
+  if (!refs || !refs.overlay || !popupState.draft) return;
+  const text = popupState.draft.text || '';
+  const overlay = refs.overlay;
+  setHTML(overlay, '');
+  const segments = annotationApi
+    ? annotationApi.spansToSegments(text, popupState.draft.style?.spans)
+    : [{ text, color: '' }];
+  for (const segment of segments) {
+    if (!segment.text) continue;
+    if (!segment.color) {
+      overlay.appendChild(document.createTextNode(segment.text));
+      continue;
+    }
+    const span = document.createElement('span');
+    span.style.color = segment.color;
+    span.appendChild(document.createTextNode(segment.text));
+    overlay.appendChild(span);
+  }
+  if (!text || text.endsWith('\n')) overlay.appendChild(document.createTextNode('\u200b'));
+  refs.textarea?.classList.add('has-overlay');
+  syncAnnotationPopupOverlay(popupState);
+}
+
+function syncAnnotationPopupOverlay(popupState) {
+  const refs = popupState.refs;
+  if (!refs || !refs.overlay || !refs.textarea) return;
+  const ta = refs.textarea;
+  const overlay = refs.overlay;
+  if (ta.clientWidth > 0) overlay.style.width = `${ta.clientWidth}px`;
+  if (ta.clientHeight > 0) overlay.style.height = `${ta.clientHeight}px`;
+  overlay.scrollTop = ta.scrollTop;
+  overlay.scrollLeft = ta.scrollLeft;
+}
+
 function applyAnnotationPopupStyle(popupState) {
   const root = annotationPopupElement();
   if (!root || !popupState.draft) return;
@@ -7527,9 +7674,12 @@ function syncAnnotationPopupControls(popupState) {
   const style = resolveNoteStyle(popupState.draft);
   const ownFont = popupState.draft.style?.fontFamily || '';
   refs.fontSelect.value = ownFont;
-  refs.colorInput.value = style.color;
+  const range = popupSelectionRange(popupState);
+  const spanColor = range ? popupSpanColorAt(popupState, range.from) : '';
+  const shownColor = spanColor || style.color;
+  refs.colorInput.value = shownColor;
   refs.bgInput.value = style.background || resolvedColor('--panel-2');
-  if (refs.colorSwatch) refs.colorSwatch.style.background = style.color;
+  if (refs.colorSwatch) refs.colorSwatch.style.background = shownColor;
   if (refs.bgSwatch) refs.bgSwatch.style.background = style.background || 'var(--panel-2)';
 }
 
@@ -7545,6 +7695,8 @@ function buildAnnotationPopupDom(popupState) {
   });
   textarea.value = draft.text || '';
   if (readOnly) textarea.readOnly = true;
+  const overlay = h('div', { class: 'anno-pop-overlay no-i18n', 'aria-hidden': 'true' });
+  const editorWrap = h('div', { class: 'anno-pop-editor' }, overlay, textarea);
 
   const fontSelect = h(
     'select',
@@ -7629,14 +7781,14 @@ function buildAnnotationPopupDom(popupState) {
     h('span', { class: 'anno-pop-meta' })
   );
   root.appendChild(toolbar);
-  root.appendChild(textarea);
+  root.appendChild(editorWrap);
   root.appendChild(media);
   root.appendChild(drawPanel);
   root.appendChild(linkForm);
   root.appendChild(foot);
 
   const refs = {
-    textarea, fontSelect, colorInput, colorSwatch, bgInput, bgSwatch, fileInput, pickImageBtn, drawBtn, linkBtn,
+    textarea, overlay, editorWrap, fontSelect, colorInput, colorSwatch, bgInput, bgSwatch, fileInput, pickImageBtn, drawBtn, linkBtn,
     resetBtn, deleteBtn, closeBtn, toolbar, media, drawPanel, drawCanvas, drawColors,
     drawUndo: $('.anno-draw-undo', drawPanel), drawClear: $('.anno-draw-clear', drawPanel),
     drawCancel: $('.anno-draw-cancel', drawPanel), drawDone: $('.anno-draw-done', drawPanel),
@@ -7644,6 +7796,13 @@ function buildAnnotationPopupDom(popupState) {
     linkCancel: $('.anno-link-cancel', linkForm), foot,
   };
   popupState.refs = refs;
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => {
+      if (popupState.open && popupState.refs === refs) syncAnnotationPopupOverlay(popupState);
+    });
+    observer.observe(textarea);
+    refs.overlayObserver = observer;
+  }
   if (readOnly) {
     for (const node of [fontSelect, colorInput, bgInput, pickImageBtn, drawBtn, linkBtn, resetBtn, deleteBtn]) node.disabled = true;
   }
@@ -7656,14 +7815,21 @@ function buildAnnotationPopupDom(popupState) {
     else delete popupState.draft.style.fontFamily;
     applyAnnotationPopupStyle(popupState);
     syncAnnotationPopupControls(popupState);
+    syncAnnotationPopupOverlay(popupState);
     scheduleAnnotationPopupCommit();
   });
   colorInput.addEventListener('input', () => {
     if (popupState.readOnly) return;
-    if (!popupState.draft.style) popupState.draft.style = {};
-    popupState.draft.style.color = colorInput.value;
+    const range = popupSelectionRange(popupState);
+    if (range) {
+      setPopupSpanColor(popupState, range.from, range.to, colorInput.value);
+    } else {
+      if (!popupState.draft.style) popupState.draft.style = {};
+      popupState.draft.style.color = colorInput.value;
+    }
     applyAnnotationPopupStyle(popupState);
     syncAnnotationPopupControls(popupState);
+    renderAnnotationPopupText(popupState);
     scheduleAnnotationPopupCommit();
   });
   bgInput.addEventListener('input', () => {
@@ -7676,9 +7842,18 @@ function buildAnnotationPopupDom(popupState) {
   });
   resetBtn.addEventListener('click', () => {
     if (popupState.readOnly) return;
+    const range = popupSelectionRange(popupState);
+    if (range) {
+      setPopupSpanColor(popupState, range.from, range.to, '');
+      syncAnnotationPopupControls(popupState);
+      renderAnnotationPopupText(popupState);
+      scheduleAnnotationPopupCommit();
+      return;
+    }
     popupState.draft.style = {};
     applyAnnotationPopupStyle(popupState);
     syncAnnotationPopupControls(popupState);
+    renderAnnotationPopupText(popupState);
     scheduleAnnotationPopupCommit();
   });
   pickImageBtn.addEventListener('click', () => {
@@ -7711,10 +7886,12 @@ function buildAnnotationPopupDom(popupState) {
   textarea.addEventListener('input', (event) => {
     const prev = popupState.lastText;
     const value = textarea.value;
+    mapPopupSpansForEdit(popupState, prev, value);
     popupState.draft.text = value;
     popupState.lastText = value;
     prunePopupRefs(popupState.draft);
     renderAnnotationPopupMedia(popupState);
+    renderAnnotationPopupText(popupState);
     scheduleAnnotationPopupCommit();
     if (popupState.composing || event.isComposing) return;
     const caret = textarea.selectionStart;
@@ -7732,6 +7909,14 @@ function buildAnnotationPopupDom(popupState) {
       if (at >= 0 && at < value.length) openAnnotationPickerForPopup(popupState, at, at + 1);
     }
   });
+  textarea.addEventListener('scroll', () => syncAnnotationPopupOverlay(popupState));
+  const syncPopupSelection = () => {
+    if (popupState.open) syncAnnotationPopupControls(popupState);
+  };
+  textarea.addEventListener('select', syncPopupSelection);
+  textarea.addEventListener('keyup', syncPopupSelection);
+  textarea.addEventListener('mouseup', syncPopupSelection);
+  textarea.addEventListener('focus', syncPopupSelection);
   textarea.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       if (state.annotationPicker.open) return;
@@ -7793,10 +7978,15 @@ function buildAnnotationPopupDom(popupState) {
 
 function syncPopupTextFromTextarea(popupState) {
   if (!popupState.open || !popupState.refs) return;
-  popupState.draft.text = popupState.refs.textarea.value;
-  popupState.lastText = popupState.draft.text;
+  const ta = popupState.refs.textarea;
+  const prev = popupState.lastText || '';
+  const value = ta.value;
+  mapPopupSpansForEdit(popupState, prev, value);
+  popupState.draft.text = value;
+  popupState.lastText = value;
   prunePopupRefs(popupState.draft);
   renderAnnotationPopupMedia(popupState);
+  renderAnnotationPopupText(popupState);
   scheduleAnnotationPopupCommit();
 }
 
@@ -8570,11 +8760,8 @@ function insertInkLinkIntoPopup(doc, quote, annotationId, at, to) {
     ta.value = next;
     try { ta.setSelectionRange(caret, caret); } catch (_) {  }
   }
-  popupState.draft.text = ta.value;
-  popupState.lastText = ta.value;
-  prunePopupRefs(popupState.draft);
+  syncPopupTextFromTextarea(popupState);
   popupState.dirty = true;
-  renderAnnotationPopupMedia(popupState);
   flushAnnotationPopup();
   toast(quote ? '已插入引用链接：点击批注小窗里的引用胶囊即可打开章节并定位原句' : '已插入章节链接', {
     type: 'success',
@@ -15843,6 +16030,8 @@ function bindHeaderEvents() {
         : []),
       { label: '自动取名…', shortcut: 'Ctrl+Shift+M', onClick: openNamerModal },
       { label: '导出电子书…', onClick: () => openExportModal('doc') },
+      { label: '导出资料包（.mocoword）…', onClick: exportActiveDocBundle },
+      { label: '导入资料包…', onClick: importDocBundle },
     ];
     if (state.workspace?.type === 'vault' && !state.vaultLocked) {
       const readOnly = state.readOnly === true;
@@ -16424,11 +16613,11 @@ async function changeMetaPath(nextPath) {
       state.metaRoot = saved.storageRoot || state.metaRoot;
       state.metaDefaultRoot = saved.storageDefaultRoot || state.metaDefaultRoot;
       const moved = Number(saved.storageMigration?.moved) || 0;
-      toast(moved ? `资料位置已更新，已迁移 ${moved} 项资料` : '资料位置已更新', { type: 'success', duration: 3200 });
+      toast(moved ? trFormat('资料位置已更新，已迁移 {0} 项资料', [moved]) : '资料位置已更新', { type: 'success', duration: 3200 });
     }
   } catch (err) {
     state.settings.storage.metaPath = previous;
-    toast(`资料位置修改失败：${err.message}`, { type: 'error', duration: 6000 });
+    toast(trFormat('资料位置修改失败：{0}', [err.message]), { type: 'error', duration: 6000 });
   }
   syncAppearanceControls();
 }
@@ -16439,6 +16628,7 @@ function bindWelcomeEvents() {
   $('#welcome-new').addEventListener('click', () => openCreateWorkspaceModal('normal'));
   $('#welcome-vault').addEventListener('click', () => openCreateWorkspaceModal('vault'));
   $('#welcome-restore').addEventListener('click', () => openBackupPanel());
+  $('#welcome-bundle').addEventListener('click', importDocBundle);
   $('#welcome-about').addEventListener('click', openAboutModal);
   $('#welcome-clear-recents').addEventListener('click', async () => {
     await bridge.clearRecents();

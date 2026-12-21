@@ -243,6 +243,12 @@ const baseTheme = EditorView.theme({
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  '.cm-mention-hint': {
+    marginLeft: 'auto',
+    color: 'var(--text-3)',
+    fontSize: '9.5px',
+    flex: 'none',
+  },
   '.cm-mention-empty': {
     padding: '12px 8px',
     color: 'var(--text-3)',
@@ -1355,8 +1361,8 @@ export function createInkEditor({
       })
       .slice(0, 8)
       .map((note) => ({ type: 'note', docId: note.docId, title: note.title || '未命名便签' }));
-    items.push({ type: 'url', title: '网址…' });
-    items.push({ type: 'file', title: '本地文件…' });
+    items.push({ type: 'url', title: '网址…', hint: '插入 http(s) 链接' });
+    items.push({ type: 'file', title: '本地文件…', hint: '插入电脑上的文件' });
     return items;
   }
 
@@ -1374,6 +1380,12 @@ export function createInkEditor({
     }
     if (focus && view) view.focus();
   }
+
+  document.addEventListener('mousedown', (event) => {
+    if (!mentionRef.open) return;
+    if (mentionRef.menu && mentionRef.menu.contains(event.target)) return;
+    closeMentionMenu();
+  }, true);
 
   function renderMentionMenu() {
     const menu = mentionRef.menu;
@@ -1394,6 +1406,7 @@ export function createInkEditor({
       const kind = item.type === 'note' ? '便签' : item.type === 'url' ? '网址' : '文件';
       row.appendChild(makeEl('span', `cm-mention-kind kind-${item.type}`, kind));
       row.appendChild(makeEl('span', 'cm-mention-title', item.title));
+      if (item.hint) row.appendChild(makeEl('span', 'cm-mention-hint', item.hint));
       row.addEventListener('mousedown', (event) => event.preventDefault());
       row.addEventListener('click', () => {
         chooseMentionItem(item).catch(() => {});
@@ -1493,7 +1506,7 @@ export function createInkEditor({
     const head = sel.head;
     if (update.state.sliceDoc(head - 1, head) !== '@') return;
     const before = head > 1 ? update.state.sliceDoc(head - 2, head - 1) : '';
-    if (before && /[\p{L}\p{N}_]/u.test(before)) return;
+    if (before && /[A-Za-z0-9_]/.test(before)) return;
     if (positionInCode(update.state, head - 1)) return;
     openMentionMenu(head - 1, head);
   }

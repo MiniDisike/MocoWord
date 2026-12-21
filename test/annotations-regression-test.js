@@ -452,7 +452,8 @@ async function testSidecarLifecycle() {
   const ws2 = new NormalWorkspace(root, null);
   await ws2.open();
   const after2 = await fsp.readFile(bodyPath, 'utf8');
-  assert.strictEqual(A.countAnnotations(after2), 1, 'deleted annotation does not resurrect');
+  assert.strictEqual(A.countAnnotations(after2), 0, 'main document stays clean after save');
+  assert.strictEqual(A.countAnnotations((await ws2.readDoc(docId)).content), 1, 'deleted annotation does not resurrect');
   assert(!after2.includes('稍后删除'));
   assert.strictEqual(ws2.orderedChapters().length, 1);
 
@@ -468,7 +469,7 @@ async function testSidecarLifecycle() {
   const ws3 = new NormalWorkspace(root, null);
   await ws3.open();
   const after3 = await fsp.readFile(bodyPath, 'utf8');
-  const ids3 = A.parseAnnotations(after3).map((e) => e.id).sort();
+  const ids3 = A.parseAnnotations((await ws3.readDoc(ws3.orderedChapters()[0].id)).content).map((e) => e.id).sort();
   assert.deepStrictEqual(ids3, ['ann_keep', 'ann_new'], 'changed sidecar merges only unseen ids');
   assert(!after3.includes('稍后删除'));
 

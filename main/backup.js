@@ -544,6 +544,9 @@ async function verifyBackup(backupDir, options = {}) {
           } else if (file.path.startsWith('.inkwell/assets/')) {
             const id = path.basename(file.path, '.enc');
             await broker.decryptBuffer(keyHandle, envelope, `asset:${id}`);
+          } else if (file.path.startsWith('.inkwell/sidecar/')) {
+            const id = path.basename(file.path, '.enc');
+            await broker.decryptJson(keyHandle, envelope, `sidecar:${id}`);
           }
         }
       } catch (err) {

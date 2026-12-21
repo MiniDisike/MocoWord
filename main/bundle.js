@@ -1,0 +1,118 @@
+'use strict';
+
+const fsp = require('fs').promises;
+const path = require('path');
+const { zipSync, unzipSync, strToU8, strFromU8 } = require('fflate');
+
+const PROJECT_NAME = 'MocoWord';
+const PROJECT_URL = 'https://github.com/MiniDisike/MocoWord';
+const BUNDLE_FORMAT = 'mocoword-bundle';
+const BUNDLE_VERSION = 1;
+const META_DIR = 'MocoWord';
+const README_NAME = 'README.txt';
+
+function buildBundleReadme({ projectName = PROJECT_NAME, projectUrl = PROJECT_URL, mainFile, assetCount = 0 } = {}) {
+  const assetsZh = assetCount ? `、${META_DIR}/assets/（${assetCount} 个文件）` : '';
+  const assetsEn = assetCount ? `, ${META_DIR}/assets/ (${assetCount} files)` : '';
+  return [
+    `${projectName} 文档资料包`,
+    '====================',
+    '',
+    '本文件包由 MocoWord（墨刻）生成。',
+    '',
+    '相关资料为主文档的资料集，可至开源项目 MocoWord 下载安装与查阅：',
+    projectUrl,
+    '',
+    `- 主文档：${mainFile}（只含你自己的文字，不含本软件添加的标记）`,
+    `- 相关资料：${META_DIR}/metadata.json${assetsZh}`,
+    '',
+    '---',
+    '',
+    `${projectName} document bundle`,
+    '====================',
+    '',
+    'This bundle was created by MocoWord.',
+    '',
+    'The related materials are the document set for the main document. To view or edit them, download and install the open-source project MocoWord:',
+    projectUrl,
+    '',
+    `- Main document: ${mainFile} (your text only, without markers added by the app)`,
+    `- Related materials: ${META_DIR}/metadata.json${assetsEn}`,
+    '',
+  ].join('\n');
+}
+
+async function createDocumentBundle({
+  outPath,
+  mainFile,
+  mainContent,
+  sidecar = null,
+  assets = [],
+  projectUrl = PROJECT_URL,
+  projectName = PROJECT_NAME,
+  meta = {},
+} = {}) {
+  if (!outPath) throw new Error('缺少保存路径');
+  const name = String(mainFile || '').trim();
+  if (!name || name.includes('/') || name.includes('\\')) throw new Error('主文档名不合法');
+  const assetList = Array.isArray(assets) ? assets.filter(Boolean) : [];
+  const entries = {};
+  entries[name] = strToU8(String(mainContent ?? ''));
+  for (const asset of assetList) {
+    const rel = String(asset.name || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!rel || rel.split('/').includes('..')) throw new Error('资料文件名不合法');
+    entries[`${META_DIR}/assets/${rel}`] = asset.data instanceof Uint8Array ? asset.data : new Uint8Array(asset.data);
+  }
+  const metadata = {
+    format: BUNDLE_FORMAT,
+    version: BUNDLE_VERSION,
+    createdAt: new Date().toISOString(),
+    project: { name: projectName, url: projectUrl },
+    mainFile: name,
+    ...meta,
+    sidecar: sidecar || null,
+  };
+  entries[`${META_DIR}/metadata.json`] = strToU8(JSON.stringify(metadata, null, 2));
+  entries[README_NAME] = strToU8(
+    buildBundleReadme({ projectName, projectUrl, mainFile: name, assetCount: assetList.length })
+  );
+  const zipped = zipSync(entries, { level: 6 });
+  const resolved = path.resolve(outPath);
+  await fsp.mkdir(path.dirname(resolved), { recursive: true });
+  await fsp.writeFile(resolved, Buffer.from(zipped));
+  return { path: resolved, mainFile: name, assets: assetList.length, bytes: zipped.length };
+}
+
+async function readDocumentBundle(filePath) {
+  const raw = await fsp.readFile(filePath);
+  const files = unzipSync(new Uint8Array(raw));
+  const metaRaw = files[`${META_DIR}/metadata.json`];
+  if (!metaRaw) throw new Error('不是有效的 MocoWord 资料包');
+  const metadata = JSON.parse(strFromU8(metaRaw));
+  if (metadata.format !== BUNDLE_FORMAT) throw new Error('不是有效的 MocoWord 资料包');
+  const mainFile = String(metadata.mainFile || '');
+  const mainContent = files[mainFile] ? strFromU8(files[mainFile]) : '';
+  const assets = [];
+  const prefix = `${META_DIR}/assets/`;
+  for (const [name, data] of Object.entries(files)) {
+    if (!name.startsWith(prefix)) continue;
+    assets.push({ name: name.slice(prefix.length), data: Buffer.from(data) });
+  }
+  return {
+    metadata,
+    mainFile,
+    mainContent,
+    sidecar: metadata.sidecar || null,
+    assets,
+    readme: files[README_NAME] ? strFromU8(files[README_NAME]) : '',
+  };
+}
+
+module.exports = {
+  PROJECT_NAME,
+  PROJECT_URL,
+  BUNDLE_FORMAT,
+  buildBundleReadme,
+  createDocumentBundle,
+  readDocumentBundle,
+};

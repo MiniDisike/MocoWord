@@ -21,7 +21,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const { pathToFileURL, fileURLToPath } = require('url');
 const { createSettingsStore } = require('./main/settings');
-const { WorkspaceManager, VaultWorkspace } = require('./main/workspace');
+const { WorkspaceManager, VaultWorkspace, createProject } = require('./main/workspace');
 const metaStorage = require('./main/meta-storage');
 const { runExport, renderMarkdown, preflightExport } = require('./main/export');
 const backupService = require('./main/backup');
@@ -1485,6 +1485,56 @@ wrap('doc:save-copy', async (payload = {}) => {
   return { ...result, state: current.getPublicState() };
 });
 wrap('workspace:refresh-external', async () => manager.refreshExternal());
+
+wrap('bundle:export-doc', async (docId) => {
+  const current = manager.require();
+  const doc = current.manifest.docs[docId];
+  if (!doc) throw new Error('文档不存在');
+  const result = await dialog.showSaveDialog(win, {
+    title: tr('导出文档资料包'),
+    defaultPath: `${doc.title || 'document'}.mocoword`,
+    filters: [{ name: 'MocoWord', extensions: ['mocoword'] }],
+  });
+  if (result.canceled || !result.filePath) return { canceled: true };
+  return current.exportDocumentBundle(docId, result.filePath);
+});
+
+wrap('bundle:import', async (payload = {}) => {
+  let filePath = String(payload.filePath || '');
+  if (!filePath) {
+    const picked = await dialog.showOpenDialog(win, {
+      title: tr('打开文档资料包'),
+      properties: ['openFile'],
+      filters: [{ name: 'MocoWord', extensions: ['mocoword'] }],
+    });
+    if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
+    filePath = picked.filePaths[0];
+  }
+  if (!manager.current) {
+    if (manager.pendingVault || manager.lockedVault) {
+      const err = new Error('保险箱已锁定，请先解锁再导入资料包');
+      err.code = 'vault-locked';
+      throw err;
+    }
+    const dir = await dialog.showOpenDialog(win, {
+      title: tr('选择资料包恢复位置'),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (dir.canceled || !dir.filePaths[0]) return { canceled: true };
+    const title = path.basename(filePath).replace(/\.mocoword$/i, '') || 'MocoWord';
+    const workspace = await createProject({
+      mode: 'normal',
+      parentPath: dir.filePaths[0],
+      name: title,
+    });
+    await manager.open(workspace.root);
+  }
+  const current = manager.require();
+  const imported = await current.importDocumentBundle(filePath, {
+    parent: payload.parent === undefined ? null : payload.parent,
+  });
+  return { ...imported, workspace: current.getPublicState() };
+});
 
 wrap('importer:locations', async () =>
   importer.getImportLocations((name) => app.getPath(name))

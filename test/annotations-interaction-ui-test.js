@@ -383,12 +383,13 @@ async function testMain(base) {
     assert.notStrictEqual(selAfterOutside.from, shenNow.markerFrom, 'cursor not pulled back to annotation marker');
     await app.waitFor(`state.editor.getAnnotations().find((x) => x.data.text === '人物批注追加')`, 3000, 'draft still saved');
     let persistedAfterOutside = '';
+    const ch1Sidecar = path.join(data.root, '.inkwell', 'sidecar', `${data.ch1Id}.json`);
     for (let i = 0; i < 30; i += 1) {
-      persistedAfterOutside = await fsp.readFile(data.ch1Path, 'utf8');
+      persistedAfterOutside = await fsp.readFile(ch1Sidecar, 'utf8');
       if (persistedAfterOutside.includes('人物批注追加')) break;
       await sleep(120);
     }
-    assert(persistedAfterOutside.includes('人物批注追加'), 'draft saved to disk after outside click');
+    assert(persistedAfterOutside.includes('人物批注追加'), 'draft saved to sidecar after outside click');
 
     console.log('--- Ctrl+X copies clean text; paste raw marker is stripped (no duplicate id) ---');
     const shenCut = await annoByText('人物批注追加');

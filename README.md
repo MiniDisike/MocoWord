@@ -44,6 +44,8 @@ A Markdown-first document and research library with a lightweight writing surfac
 - Named versions and automatic checkpoints with a line-level diff.
 - Trash, crash-recovery drafts and external-change detection with clear conflict choices.
 - Manual backups with verification and restore.
+- **Clean documents**: annotations, mentions and image metadata live in a sidecar store, so your `.md` and `.txt` files stay readable in any editor.
+- **Document bundles**: save a document with its related materials and assets as one `.mocoword` file, including a bilingual README for whoever receives it.
 
 ### An optional encrypted vault
 - AES-256-GCM with scrypt key derivation; the master key lives in a separate utility process.
