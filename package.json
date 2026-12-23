@@ -1,7 +1,7 @@
 {
   "name": "como-studio",
   "productName": "MoCoWord",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "墨Co（MoCoWord） · 本地优先的文档资料工作台：可配置符号高亮、资料库、近义词词典、全文检索与加密保险箱。",
   "main": "main.js",
   "author": "MoCoWord",

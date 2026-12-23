@@ -2205,6 +2205,278 @@ function createEditor() {
   if (sourceToggle) sourceToggle.checked = state.sourceMode === true;
 }
 
+/* ---------- 对照分屏 ---------- */
+let compareEditor = null;
+let compareTimer = 0;
+
+function compareTabLabel(tab) {
+  return tab.title || tab.meta?.title || '未命名';
+}
+
+function fillCompareOptions() {
+  const select = $('#compare-doc');
+  if (!select) return;
+  const current = state.compareId;
+  select.innerHTML = '';
+  for (const tab of state.tabs || []) {
+    const option = document.createElement('option');
+    option.value = tab.docId;
+    option.textContent = compareTabLabel(tab);
+    select.appendChild(option);
+  }
+  if (current && (state.tabs || []).some((t) => t.docId === current)) select.value = current;
+}
+
+function compareDocData(docId) {
+  const tab = (state.tabs || []).find((t) => t.docId === docId);
+  const doc = state.docs ? state.docs[docId] : null;
+  if (!tab && !doc) return null;
+  return {
+    content: tab ? tab.content : doc.content || '',
+    path: (tab && tab.meta && tab.meta.path) || (doc && doc.path) || '',
+  };
+}
+
+function setCompareDoc(docId) {
+  if (!docId || !compareEditor) return;
+  const data = compareDocData(docId);
+  if (!data) return;
+  state.compareId = docId;
+  compareEditor.setDoc(data.content || '');
+  compareEditor.setDocContext?.({ path: data.path });
+  const select = $('#compare-doc');
+  if (select) select.value = docId;
+}
+
+function updateCompareButton() {
+  const btn = $('#btn-compare');
+  if (!btn) return;
+  const pane = $('#compare-pane');
+  btn.disabled = (state.tabs || []).length < 2;
+  btn.setAttribute('aria-pressed', pane && !pane.hidden ? 'true' : 'false');
+}
+
+function cycleCompareDoc() {
+  const tabs = state.tabs || [];
+  if (tabs.length < 2) return;
+  const index = tabs.findIndex((t) => t.docId === state.compareId);
+  const next = tabs[(index + 1) % tabs.length];
+  setCompareDoc(next.docId);
+}
+
+function openComparePane(docId) {
+  const pane = $('#compare-pane');
+  const host = $('#editor-host-2');
+  if (!pane || !host) return;
+  pane.hidden = false;
+  updateCompareButton();
+  if (!compareEditor && typeof window.createInkEditor === 'function') {
+    compareEditor = window.createInkEditor({
+      parent: host,
+      content: '',
+      rules: state.settings?.rules || [],
+      onChange: () => {},
+      onCursor: () => {},
+      onContextMenu: () => {},
+      onOpenLink: () => {},
+      onOpenAnnotation: () => {},
+      resolveAnnotationColor: () => '',
+      resolveImage: inkImageSource,
+      onImageClick: () => {},
+      onDropFiles: () => {},
+      onPasteFiles: () => {},
+      onFormatState: () => {},
+      onOpenMention: () => {},
+      getMentionNotes: () => [],
+      pickMentionUrl: async () => null,
+      pickMentionFile: async () => null,
+      docPath: '',
+    });
+    compareEditor?.setReadOnly?.(true);
+    compareEditor?.setMarkdownSymbols?.(state.showMdSymbols !== true);
+  }
+  fillCompareOptions();
+  setCompareDoc(docId || state.activeId);
+}
+
+function closeComparePane() {
+  const pane = $('#compare-pane');
+  if (pane) pane.hidden = true;
+  state.compareId = null;
+  updateCompareButton();
+}
+
+function scheduleCompareRefresh(docId, text) {
+  if (!compareEditor || state.compareId !== docId) return;
+  clearTimeout(compareTimer);
+  compareTimer = setTimeout(() => {
+    if (compareEditor && state.compareId === docId) compareEditor.setDoc(text);
+  }, 300);
+}
+
+/* ---------- 字体 / 字号下拉 ---------- */
+const fmtCombo = { el: null, input: null, kind: 'font', items: [], index: -1 };
+
+function fmtComboOptions(kind) {
+  const rich = richTextApi();
+  if (kind === 'font') {
+    return (rich?.FONT_FAMILIES || []).map((font) => ({ value: font.label, label: font.label, hint: '' }));
+  }
+  const sizes = [...(rich?.FONT_SIZES || [])];
+  for (let size = 9; size <= 72; size += 1) {
+    if (!sizes.includes(size)) sizes.push(size);
+  }
+  sizes.sort((a, b) => a - b);
+  return sizes.map((size) => ({ value: String(size), label: String(size), hint: `${size}px` }));
+}
+
+function fmtComboItems(query) {
+  const q = String(query || '').trim().toLowerCase();
+  const all = fmtComboOptions(fmtCombo.kind);
+  if (!q) return all;
+  return all.filter((item) => item.label.toLowerCase().includes(q) || item.hint.toLowerCase().includes(q));
+}
+
+function closeFmtCombo() {
+  if (fmtCombo.el) fmtCombo.el.hidden = true;
+  fmtCombo.input = null;
+  fmtCombo.items = [];
+  fmtCombo.index = -1;
+}
+
+function renderFmtCombo() {
+  const el = fmtCombo.el;
+  if (!el) return;
+  el.innerHTML = '';
+  if (!fmtCombo.items.length) {
+    el.appendChild(h('div', { class: 'fmt-combo-empty' }, '没有匹配项'));
+    return;
+  }
+  fmtCombo.items.forEach((item, i) => {
+    const row = h(
+      'button',
+      { type: 'button', class: `fmt-combo-item${i === fmtCombo.index ? ' active' : ''}` },
+      h('span', { class: 'fmt-combo-label' }, item.label),
+      item.hint ? h('span', { class: 'fmt-combo-hint' }, item.hint) : ''
+    );
+    row.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      applyFmtCombo(item.value);
+    });
+    el.appendChild(row);
+  });
+  const active = el.querySelector('.fmt-combo-item.active');
+  if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
+}
+
+function positionFmtCombo() {
+  const el = fmtCombo.el;
+  const input = fmtCombo.input;
+  if (!el || !input) return;
+  const rect = input.getBoundingClientRect();
+  const width = Math.max(rect.width, 150);
+  el.style.width = `${Math.round(width)}px`;
+  el.style.left = `${Math.round(Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)))}px`;
+  el.style.top = `${Math.round(rect.bottom + 4)}px`;
+}
+
+function openFmtCombo(input, kind) {
+  if (!fmtCombo.el || !input) return;
+  fmtCombo.input = input;
+  fmtCombo.kind = kind;
+  fmtCombo.items = fmtComboItems(input.value);
+  fmtCombo.index = -1;
+  fmtCombo.el.hidden = false;
+  positionFmtCombo();
+  renderFmtCombo();
+}
+
+function applyFmtCombo(value) {
+  const input = fmtCombo.input;
+  closeFmtCombo();
+  if (!input) return;
+  input.value = value;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function setupFmtCombo() {
+  fmtCombo.el = $('#fmt-combo');
+  if (!fmtCombo.el) return;
+  const bind = (selector, kind) => {
+    const input = $(selector);
+    if (!input) return;
+    input.addEventListener('focus', () => openFmtCombo(input, kind));
+    input.addEventListener('click', () => openFmtCombo(input, kind));
+    input.addEventListener('input', () => {
+      if (fmtCombo.input !== input || fmtCombo.el.hidden) {
+        openFmtCombo(input, kind);
+      } else {
+        fmtCombo.items = fmtComboItems(input.value);
+        fmtCombo.index = -1;
+        renderFmtCombo();
+      }
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        closeFmtCombo();
+        return;
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (fmtCombo.el.hidden) openFmtCombo(input, kind);
+        if (!fmtCombo.items.length) return;
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        fmtCombo.index = (fmtCombo.index + step + fmtCombo.items.length) % fmtCombo.items.length;
+        renderFmtCombo();
+        return;
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        const item = fmtCombo.items[fmtCombo.index] || fmtCombo.items[0];
+        if (item) {
+          applyFmtCombo(item.value);
+        } else {
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          closeFmtCombo();
+        }
+      }
+    });
+    input.addEventListener('blur', () => {
+      setTimeout(closeFmtCombo, 120);
+    });
+  };
+  bind('#fmt-font', 'font');
+  bind('#fmt-size', 'size');
+  document.addEventListener('mousedown', (event) => {
+    if (fmtCombo.el.hidden) return;
+    if (fmtCombo.el.contains(event.target) || event.target === fmtCombo.input) return;
+    closeFmtCombo();
+  });
+  window.addEventListener('resize', () => {
+    if (!fmtCombo.el.hidden) positionFmtCombo();
+  });
+}
+
+function setupComparePane() {
+  const btn = $('#btn-compare');
+  const pane = $('#compare-pane');
+  if (!btn || !pane) return;
+  btn.addEventListener('click', () => {
+    if (!pane.hidden) {
+      closeComparePane();
+      return;
+    }
+    const tabs = state.tabs || [];
+    const index = tabs.findIndex((t) => t.docId === state.activeId);
+    const next = tabs.length ? tabs[(index + 1) % tabs.length] : null;
+    openComparePane(next ? next.docId : state.activeId);
+  });
+  $('#compare-close')?.addEventListener('click', () => closeComparePane());
+  $('#compare-next')?.addEventListener('click', () => cycleCompareDoc());
+  $('#compare-doc')?.addEventListener('change', (event) => setCompareDoc(event.target.value));
+  updateCompareButton();
+}
+
 function currentDocPath() {
   return activeTab()?.meta?.path || activeDoc()?.path || '';
 }
@@ -2222,6 +2494,7 @@ function onEditorChange(text) {
   if (!tab || state.suppressChange) return;
   tab.content = text;
   tab.dirty = text !== tab.savedContent;
+  scheduleCompareRefresh(tab.docId, text);
   state.lastActivity = Date.now();
   updateTabDirty(tab);
   updateStatus();
@@ -6937,6 +7210,7 @@ async function init() {
   populateLanguageSelects();
   updateWelcomeFoot();
   createEditor();
+  setupComparePane();
   applySettings();
   loadThesaurusPacks().catch(() => {});
   renderWelcome();
@@ -7088,6 +7362,7 @@ async function lockVaultNow(reason = 'manual') {
 
 function handleVaultLocked(info = {}) {
   closeReader();
+  closeComparePane();
   closeImportDialogForSafety();
   closeAnnotationPopup({ flush: false });
   closeAnnotationPicker();
@@ -16131,6 +16406,7 @@ function bindHeaderEvents() {
     const size = Math.round(Number(String(event.target.value).replace(/[^\d.]/g, '')));
     state.editor.setSpanStyle('font-size', Number.isFinite(size) && size > 0 ? `${size}px` : '');
   });
+  setupFmtCombo();
   $('#fmt-clear').addEventListener('click', () => {
     if (activeTab()) state.editor.clearFormat();
   });

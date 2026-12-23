@@ -182,10 +182,8 @@
               <span class="divider-v"></span>
               <button id="fmt-color" class="icon-btn fmt-btn fmt-color-btn" title="文字颜色" aria-label="文字颜色">A<i class="fmt-color-dot"></i></button>
               <button id="fmt-highlight" class="icon-btn fmt-btn fmt-color-btn fmt-highlight-btn" title="高亮" aria-label="高亮">H<i class="fmt-color-dot fmt-highlight-dot"></i></button>
-              <input id="fmt-font" class="fmt-input" list="fmt-font-list" placeholder="默认字体" title="字体" aria-label="字体" autocomplete="off">
-              <datalist id="fmt-font-list"></datalist>
-              <input id="fmt-size" class="fmt-input fmt-size-input" list="fmt-size-list" placeholder="默认字号" title="字号" aria-label="字号" autocomplete="off" inputmode="numeric">
-              <datalist id="fmt-size-list"></datalist>
+              <input id="fmt-font" class="fmt-input" placeholder="默认字体" title="字体（可直接输入搜索）" aria-label="字体" autocomplete="off">
+              <input id="fmt-size" class="fmt-input fmt-size-input" placeholder="默认字号" title="字号（可直接输入）" aria-label="字号" autocomplete="off" inputmode="numeric">
               <button id="fmt-clear" class="text-btn fmt-clear" title="清除格式（保留链接与批注）" aria-label="清除格式">清除</button>
               <button id="fmt-h2" class="icon-btn fmt-btn" title="切换标题" aria-label="标题">H</button>
               <button id="fmt-quote" class="icon-btn fmt-btn" title="插入中文引号" aria-label="引号">“”</button>
@@ -196,7 +194,13 @@
             <button id="btn-format-toggle" class="icon-btn fmt-toggle" type="button" title="收起格式工具栏" aria-label="收起格式工具栏" aria-expanded="true">
               <svg class="icon fmt-toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <rect class="fmt-toggle-frame" x="4.5" y="5" width="15" height="14" rx="2"/>
-                <path class="fmt-toggle-line" d="M12 5v14"/>
+                <path class="fmt-toggle-chevron" d="m14 9-3 3 3 3"/>
+              </svg>
+            </button>
+            <button id="btn-compare" class="icon-btn split-toggle" type="button" title="分屏对照（打开两篇以上文档时可用）" aria-label="分屏对照" aria-pressed="false" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="5" width="16" height="14" rx="2"/>
+                <path d="M12 5v14" stroke-dasharray="2.2 2.1"/>
               </svg>
             </button>
             <span class="divider-v"></span>
@@ -218,6 +222,14 @@
 
         <div class="editor-wrap">
           <div id="editor-host" class="editor-host"></div>
+          <aside id="compare-pane" class="compare-pane" hidden aria-label="对照文档">
+            <div class="compare-head">
+              <button id="compare-next" class="compare-label" type="button" title="切换到下一个打开的文档">对照</button>
+              <select id="compare-doc" class="compare-select" aria-label="选择对照文档"></select>
+              <button id="compare-close" class="icon-btn compare-close" type="button" title="关闭对照" aria-label="关闭对照">×</button>
+            </div>
+            <div id="editor-host-2" class="editor-host compare-host"></div>
+          </aside>
           <div id="editor-empty" class="editor-empty">
             <span class="brand-wordmark empty-wordmark no-i18n" title="MoCoWord">MOCOWORD</span>
             <h2>把故事写进安静里</h2>
@@ -790,12 +802,11 @@
   <div id="modal-root"></div>
   <div id="toast-root" class="toast-root"></div>
   <div id="fmt-popover" class="fmt-popover" hidden></div>
+<div id="fmt-combo" class="fmt-combo" hidden></div>
   <div id="context-menu" class="context-menu" hidden></div>
   <div id="thesaurus-pill" class="thesaurus-pill" hidden>
+    <button id="thesaurus-pill-syn" class="thesaurus-pill-btn" type="button" title="近义词 / 成语推荐">近义</button>
     <button id="thesaurus-pill-anno" class="thesaurus-pill-btn" type="button" title="给选中文字添加批注">批注</button>
-    <button id="thesaurus-pill-syn" class="thesaurus-pill-btn" type="button" title="近义词 / 成语推荐">
-      <span class="thesaurus-spark">✦</span> 近义
-    </button>
     <button id="thesaurus-pill-phrase" class="thesaurus-pill-btn" type="button" title="存入常用词句">存常用词</button>
     <button id="thesaurus-pill-archive" class="thesaurus-pill-btn" type="button" title="存档术语到资料文档">存入资料库</button>
   </div>
