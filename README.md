@@ -1,10 +1,10 @@
-# MoCoWord · 墨刻
+# MoCoWord 
 
 **English** · [中文](README.zh-CN.md)
 
 > A local-first writing workspace where documents and research live side by side.
 
-A Markdown-first document and research library with a lightweight writing surface: inside a workspace, even plain TXT and Markdown files can hold inline images and gather the related research that grows around a main document. MoCoWord (墨刻) is a Windows desktop app that keeps manuscripts, volumes, research notes, a shared reference library, annotations, versions and an optional encrypted vault in one quiet place - with no account, no cloud and no telemetry.
+A Markdown-first document and research library with a lightweight writing surface: inside a workspace, even plain TXT and Markdown files can hold inline images and gather the related research that grows around a main document. MoCoWord is a Windows desktop app that keeps manuscripts, volumes, research notes, a shared reference library, annotations, versions and an optional encrypted vault in one quiet place - with no account, no cloud and no telemetry.
 
 [Features](#features) · [Privacy](#privacy) · [Download](#download) · [Build from source](#build-from-source) · [License](#license)
 
