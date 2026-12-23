@@ -14,6 +14,7 @@ const { runExport, buildHtml, buildDocx, buildMarkdown, buildTxt, preflightExpor
 const { buildEpub, validateEpub, readZip, checkXml } = require('../main/ebook');
 const imageRefs = require('../shared/image-refs');
 const imageAssets = require('../main/assets');
+const bundle = require('../main/bundle');
 
 function tmpDir(name) {
   return path.join(os.tmpdir(), `inkwell-sprint2-${name}-${Date.now()}-${Math.random().toString(16).slice(2, 7)}`);
@@ -212,6 +213,16 @@ async function testImagesAndExports() {
   assert.strictEqual(preflight.availability.md, false);
   assert.strictEqual(preflight.availability.txt, false);
   assert.strictEqual(preflight.availability.html, true);
+  const relatedPreflight = await preflightExport({
+    workspace: ws,
+    payload: {
+      scope: 'selected',
+      docIds: chapters.slice(0, 5).map((doc) => doc.id),
+      includeRelatedFiles: true,
+    },
+  });
+  assert.strictEqual(relatedPreflight.availability.md, true, 'md available with related files');
+  assert.strictEqual(relatedPreflight.availability.txt, true, 'txt available with related files');
 
   
   const selectedIds = chapters.slice(0, 5).map((doc) => doc.id);
@@ -349,6 +360,38 @@ async function testImagesAndExports() {
     },
   });
   assert(advanced.ok && fs.existsSync(advanced.path), 'advanced txt exists');
+
+  const relatedMd = await runExport({
+    workspace: ws,
+    payload: {
+      format: 'md',
+      scope: 'selected',
+      docIds: chapters.map((doc) => doc.id),
+      includeRelatedFiles: true,
+      outputPath: path.join(outDir, 'related.md'),
+    },
+  });
+  assert(relatedMd.ok && relatedMd.materialsPath, 'related materials exported');
+  assert.strictEqual(relatedMd.materialsCount, 1, 'only referenced assets copied');
+  assert(
+    fs.existsSync(path.join(relatedMd.materialsPath, imported.asset.path)),
+    'referenced asset copied into materials'
+  );
+  assert(fs.existsSync(path.join(relatedMd.materialsPath, 'materials.json')), 'materials manifest written');
+  const relatedText = fs.readFileSync(relatedMd.path, 'utf8');
+  assert(relatedText.includes('related.materials/'), 'markdown points at materials');
+  const relatedTxt = await runExport({
+    workspace: ws,
+    payload: {
+      format: 'txt',
+      scope: 'selected',
+      docIds: chapters.map((doc) => doc.id),
+      includeRelatedFiles: true,
+      outputPath: path.join(outDir, 'related.txt'),
+    },
+  });
+  assert(relatedTxt.ok && relatedTxt.materialsPath, 'txt export with related materials');
+  assert(fs.existsSync(path.join(relatedTxt.materialsPath, imported.asset.path)), 'txt materials copied');
 
   const htmlOut = await runExport({
     workspace: ws,
@@ -686,12 +729,57 @@ async function testWatchAndConflicts() {
   await fsp.rm(base, { recursive: true, force: true });
 }
 
+async function testBundleMerge() {
+  console.log('--- bundle import merge ---');
+  const base = tmpDir('bundle-merge');
+  await fsp.mkdir(base, { recursive: true });
+  const ws = await createProject({ mode: 'normal', parentPath: base, name: '资料包合并' });
+  const target = (
+    await ws.createDoc({
+      parent: '正文/第一卷',
+      name: '同名章节.md',
+      type: 'chapter',
+      content: '# 同名章节\n\n原有正文。\n',
+    })
+  ).doc;
+  const img = await ws.importImageBuffer({
+    docId: target.id,
+    name: '重复图.png',
+    data: pngBuffer(64, 48, [10, 20, 30]),
+  });
+  await ws.writeDoc({
+    docId: target.id,
+    content: `# 同名章节\n\n原有正文。\n\n![重复图](/${img.asset.path})\n`,
+  });
+  const rel = img.asset.path.replace(/^assets\//, '');
+  const bundlePath = path.join(base, '同名章节.mocoword');
+  await bundle.createDocumentBundle({
+    outPath: bundlePath,
+    mainFile: '同名章节.md',
+    mainContent: `# 同名章节\n\n导入正文。\n\n![重复图](/assets/${rel})\n`,
+    assets: [{ name: rel, data: pngBuffer(64, 48, [40, 50, 60]) }],
+    meta: { doc: { title: '同名章节', type: 'chapter', path: ws.manifest.docs[target.id].path } },
+  });
+  const merged = await ws.importDocumentBundle(bundlePath, { merge: true, mergeSuffix: '-moco导入' });
+  assert.strictEqual(merged.merged, true, 'merged into the same document');
+  assert.strictEqual(ws.allDocs().filter((doc) => doc.title === '同名章节').length, 1, 'no duplicate document');
+  const content = (await ws.readDoc(target.id)).content;
+  assert(content.includes('原有正文。') && content.includes('导入正文。'), 'both bodies kept');
+  const assets = (ws.manifest.assets || []).filter((asset) => asset.docId === target.id);
+  assert(assets.some((asset) => asset.name.includes('-moco导入')), 'duplicate asset renamed with suffix');
+  await ws.importDocumentBundle(bundlePath, { merge: true, mergeSuffix: '-moco导入' });
+  const assetsAgain = (ws.manifest.assets || []).filter((asset) => asset.docId === target.id);
+  assert(assetsAgain.some((asset) => asset.name.includes('-moco导入-2')), 'further duplicate numbered');
+  await fsp.rm(base, { recursive: true, force: true });
+}
+
 (async () => {
   await testImageRefsAndValidation();
   await testImagesAndExports();
   await testTrashAssetsAndVault();
   await testBackupGenerations();
   await testWatchAndConflicts();
+  await testBundleMerge();
   console.log('SPRINT 2 BACKEND TESTS PASSED');
 })().catch((err) => {
   console.error('SPRINT 2 BACKEND TESTS FAILED', err);

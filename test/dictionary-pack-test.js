@@ -43,7 +43,7 @@ const { makeManager } = require('../main/dictionaries');
   const list = await manager.listPacks();
   assert(list.some((p) => p.id === 'cemo-zh' && p.builtin), 'builtin listed');
   const builtin = list.find((p) => p.id === 'cemo-zh');
-  assert.strictEqual(builtin.name, '墨刻近义词', 'builtin name');
+  assert.strictEqual(builtin.name, '墨Co近义词词典', 'builtin name');
   assert.strictEqual(builtin.author, 'cocovs', 'builtin author');
   assert.strictEqual(builtin.entryCount, 14861, 'builtin total words: 14861');
   assert.strictEqual(builtin.curatedEntryCount, 2667, 'builtin curated entries: 2667');

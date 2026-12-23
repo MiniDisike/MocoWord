@@ -65,7 +65,7 @@ async function testKeyBroker() {
   assert(!('exportKey' in core) && !('getKey' in core), 'no raw key export operation');
   const plain = core.dispatch('encryptJson', {
     keyHandle: created.keyHandle,
-    value: { hello: '墨刻', n: 1 },
+    value: { hello: 'MoCoWord', n: 1 },
     aad: 'aad-1',
   });
   const dec = core.dispatch('decryptJson', {
@@ -73,7 +73,7 @@ async function testKeyBroker() {
     envelope: plain.envelope,
     aad: 'aad-1',
   });
-  assert.deepStrictEqual(dec.value, { hello: '墨刻', n: 1 });
+  assert.deepStrictEqual(dec.value, { hello: 'MoCoWord', n: 1 });
   assert.throws(
     () => core.dispatch('decryptJson', { keyHandle: created.keyHandle, envelope: plain.envelope, aad: 'wrong' }),
     /authenticate|Unsupported|校验|失败/i
@@ -138,7 +138,7 @@ async function testKeyBroker() {
   
   const broker = new LocalKeyBroker();
   const h = await broker.unlockHeader('correct horse battery', created.header);
-  assert((await broker.decryptJson(h, plain.envelope, 'aad-1')).hello === '墨刻');
+  assert((await broker.decryptJson(h, plain.envelope, 'aad-1')).hello === 'MoCoWord');
   await broker.destroy(h);
   await assert.rejects(() => broker.decryptJson(h, plain.envelope, 'aad-1'), (e) => e.code === 'key-unavailable');
   broker.close();

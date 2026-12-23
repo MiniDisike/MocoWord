@@ -82,6 +82,7 @@ function normalizeSettings(input = {}) {
   const trash = src.trash && typeof src.trash === 'object' ? src.trash : {};
   const backup = src.backup && typeof src.backup === 'object' ? src.backup : {};
   const storage = src.storage && typeof src.storage === 'object' ? src.storage : {};
+  const updates = src.updates && typeof src.updates === 'object' ? src.updates : {};
   const namer = src.namer && typeof src.namer === 'object' ? src.namer : {};
   const rules = Array.isArray(src.rules) && src.rules.length
     ? src.rules.slice(0, 50).map(normalizeRule)
@@ -185,6 +186,9 @@ function normalizeSettings(input = {}) {
     storage: {
       
       metaPath: typeof storage.metaPath === 'string' ? storage.metaPath.trim().slice(0, 400) : '',
+    },
+    updates: {
+      autoCheck: updates.autoCheck !== false,
     },
     rules,
   };

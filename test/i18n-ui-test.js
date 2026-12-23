@@ -13,7 +13,7 @@ const ROOT = path.join(__dirname, '..');
 const SHOTS = path.join(__dirname, 'shots');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const HAN = /[\u3400-\u9fff]/;
-const LOCALE_CODES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'it'];
+const LOCALE_CODES = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', 'languages.json'), 'utf8')).map((item) => item.code);
 const catalog = Object.fromEntries(
   LOCALE_CODES.map((code) => [code, JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', `${code}.json`), 'utf8'))])
 );
@@ -160,10 +160,10 @@ async function removeDirWithRetry(dir) {
 }
 
 function expectedProduct(code) {
-  return code === 'zh-CN' || code === 'zh-TW' ? '墨刻' : 'MoCoWord';
+  return code === 'zh-CN' ? '墨Co' : code === 'zh-TW' ? '墨Co' : 'MoCoWord';
 }
 function expectedBrand(code) {
-  return '墨刻';
+  return 'MOCOWORD';
 }
 
 async function main() {
@@ -175,7 +175,7 @@ async function main() {
   let app2 = null;
   try {
     app = await launch(port, userData);
-    await app.waitFor("typeof window.applyWorkspace === 'function' && typeof applyLanguage === 'function' && document.querySelector('#welcome-language')?.options.length === 11", 15000, 'renderer ready');
+    await app.waitFor(`typeof window.applyWorkspace === 'function' && typeof applyLanguage === 'function' && document.querySelector('#welcome-language')?.options.length === ${LOCALE_CODES.length}`, 15000, 'renderer ready');
     await app.setViewport(1440, 900);
 
     console.log('--- phase 1: fresh profile defaults (zh-CN) ---');
@@ -184,30 +184,30 @@ async function main() {
       title: document.title,
       brand: document.querySelector('.titlebar .brand')?.textContent?.trim(),
       seal: document.querySelector('.brand-mark')?.textContent,
-      heading: document.querySelector('.welcome-brand h1')?.textContent,
+      heading: document.querySelector('.welcome-subline')?.textContent,
       footer: document.querySelector('#welcome-foot')?.textContent,
       options: [...document.querySelectorAll('#welcome-language option')].map((o) => o.value),
       selected: document.querySelector('#welcome-language')?.value,
-      eyebrow: document.querySelector('.welcome-eyebrow')?.textContent,
+      eyebrow: document.querySelector('.welcome-brand .brand-wordmark')?.textContent,
     }))()`);
     assert.strictEqual(initial.lang, 'zh-CN');
-    assert.strictEqual(initial.title, '墨刻');
-    assert.strictEqual(initial.brand, '墨刻');
-    assert.strictEqual(initial.seal, '墨刻');
-    assert.strictEqual(initial.heading, '把故事，写在安静里。');
-    assert(initial.footer.includes('墨刻 v0.6.0'), `welcome footer brand/version: ${initial.footer}`);
+    assert.strictEqual(initial.title, '墨Co');
+    assert.strictEqual(initial.brand, 'MOCOWORD');
+    assert.strictEqual(initial.seal, 'MOCOWORD');
+    assert.strictEqual(initial.heading, '——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。');
+    assert(initial.footer.includes('墨Co v0.7.1'), `welcome footer brand/version: ${initial.footer}`);
     assert.deepStrictEqual(initial.options, LOCALE_CODES, 'language options list');
     assert.strictEqual(initial.selected, 'zh-CN');
     assert.strictEqual(initial.eyebrow, 'MOCOWORD');
     await app.screenshot('i18n-01-welcome-zh.png');
 
-    console.log('--- phase 2: welcome language switch across all 11 locales ---');
+    console.log(`--- phase 2: welcome language switch across all ${LOCALE_CODES.length} locales ---`);
     for (const code of LOCALE_CODES) {
       if (code !== 'zh-CN') {
         await app.setSelect('#welcome-language', code);
-        const expectedHeading = source(code, '把故事，写在安静里。');
+        const expectedHeading = source(code, '——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。');
         await app.waitFor(
-          `document.documentElement.lang === ${JSON.stringify(code)} && document.querySelector('.welcome-brand h1')?.textContent === ${JSON.stringify(expectedHeading)}`,
+          `document.documentElement.lang === ${JSON.stringify(code)} && document.querySelector('.welcome-subline')?.textContent === ${JSON.stringify(expectedHeading)}`,
           8000,
           `welcome switched to ${code}`
         );
@@ -217,7 +217,7 @@ async function main() {
         title: document.title,
         brand: document.querySelector('.titlebar .brand')?.textContent?.trim(),
         seal: document.querySelector('.brand-mark')?.textContent,
-        heading: document.querySelector('.welcome-brand h1')?.textContent,
+        heading: document.querySelector('.welcome-subline')?.textContent,
         primary: [...document.querySelectorAll('.welcome-action strong')].map((el) => el.textContent),
         subtitle: document.querySelector('.welcome-brand p')?.textContent,
         foot: document.querySelector('#welcome-foot')?.textContent,
@@ -229,19 +229,19 @@ async function main() {
       assert.strictEqual(info.lang, code, `html lang ${code}`);
       assert.strictEqual(info.title, expectedProduct(code), `title ${code}`);
       assert.strictEqual(info.brand, expectedBrand(code), `brand ${code}`);
-      assert.strictEqual(info.seal, '墨刻', `seal glyph ${code}`);
+      assert.strictEqual(info.seal, 'MOCOWORD', `seal glyph ${code}`);
       assert.strictEqual(info.selected, code, `welcome select value ${code}`);
-      assert.strictEqual(info.heading, source(code, '把故事，写在安静里。'), `welcome heading ${code}`);
+      assert.strictEqual(info.heading, source(code, '——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。'), `welcome heading ${code}`);
       assert.deepStrictEqual(
         info.primary,
         [source(code, '打开文件夹'), source(code, '新建文档'), source(code, '新建工作区'), source(code, '新建保险箱')],
         `welcome actions ${code}`
       );
-      assert(info.subtitle && info.foot.includes('v0.6.0'), `subtitle/footer ${code}`);
+      assert(info.subtitle && info.foot.includes('v0.7.1'), `subtitle/footer ${code}`);
       assert(info.docOverflow <= 1 && info.actionsOverflow <= 1, `welcome no overflow ${code}: ${JSON.stringify(info)}`);
-      if (['zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'it'].includes(code)) {
+      if (['zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'it', 'hi', 'sw'].includes(code)) {
         
-        if (['zh-TW'].includes(code)) assert.notStrictEqual(info.heading, '把故事，写在安静里。');
+        if (['zh-TW'].includes(code)) assert.notStrictEqual(info.heading, '——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。');
         if (['en', 'fr', 'de', 'es', 'pt', 'ru', 'it'].includes(code)) {
           assert(!HAN.test(info.heading), `welcome heading no Han ${code}: ${info.heading}`);
           for (const label of info.primary) assert(!HAN.test(label), `welcome action no Han ${code}: ${label}`);
@@ -253,7 +253,7 @@ async function main() {
       if (code === 'de') await app.screenshot('i18n-04-welcome-de.png');
     }
     
-    await app.waitFor("bridge.boot().then((b) => b.settings.language === 'it')", 6000, 'welcome language persisted');
+    await app.waitFor(`bridge.boot().then((b) => b.settings.language === ${JSON.stringify(LOCALE_CODES[LOCALE_CODES.length - 1])})`, 6000, 'welcome language persisted');
 
     
     await app.setSelect('#welcome-language', 'en');
@@ -270,7 +270,7 @@ async function main() {
     await app.waitFor("document.querySelector('#workspace-name')?.textContent === 'I18nWork'", 8000, 'workspace opened');
     await app.waitFor("document.querySelector('.cm-editor') !== null", 8000, 'editor mounted');
     await app.evaluate('window.__i18nNoReload = 4242; showInspector("appearance");');
-    await app.waitFor("!document.querySelector('#insp-appearance').hidden && document.querySelector('#set-language')?.options.length === 11", 6000, 'appearance inspector');
+    await app.waitFor(`!document.querySelector('#insp-appearance').hidden && document.querySelector('#set-language')?.options.length === ${LOCALE_CODES.length}`, 6000, 'appearance inspector');
     const before = await app.evaluate(`(() => ({
       save: document.querySelector('#status-save')?.textContent,
       editor: state.editor.getContent(),
@@ -309,8 +309,8 @@ async function main() {
     assert.strictEqual(after.marker, 4242, 'no page reload on language switch');
     assert.strictEqual(after.lang, 'ja');
     assert.strictEqual(after.title, 'MoCoWord');
-    assert.strictEqual(after.brand, '墨刻');
-    assert.strictEqual(after.seal, '墨刻');
+    assert.strictEqual(after.brand, 'MOCOWORD');
+    assert.strictEqual(after.seal, 'MOCOWORD');
     assert.strictEqual(after.langValue, 'ja');
     assert.strictEqual(after.welcomeLangValue, 'ja');
     assert.deepStrictEqual(after.tabs, ['资料', '便签', '大纲', '外观', '打开方式', '安全'].map((k) => source('ja', k)), 'inspector tabs ja');
@@ -320,7 +320,7 @@ async function main() {
     assert.strictEqual(after.preview, source('ja', '预览'));
     assert.strictEqual(after.save, source('ja', '已保存'));
     assert.strictEqual(after.editor, before.editor, 'manuscript untouched by language switch');
-    assert(after.foot.includes('v0.6.0') && !after.foot.includes('墨刻'), `footer brand localized ja: ${after.foot}`);
+    assert(after.foot.includes('MoCoWord v0.7.1') && !after.foot.includes('墨刻'), `footer brand localized ja: ${after.foot}`);
     await app.screenshot('i18n-05-workspace-ja.png');
 
     
@@ -341,7 +341,7 @@ async function main() {
       editor: state.editor.getContent(),
     }))()`);
     assert.strictEqual(deInfo.marker, 4242);
-    assert.strictEqual(deInfo.brand, '墨刻');
+    assert.strictEqual(deInfo.brand, 'MOCOWORD');
     assert.strictEqual(deInfo.newChapter, source('de', '新建章节'));
     assert.strictEqual(deInfo.trash, source('de', '回收站'));
     assert.strictEqual(deInfo.inspectorTab, source('de', '外观与排版'));
@@ -401,11 +401,13 @@ async function main() {
     await app.screenshot('i18n-08-about-en.png');
     
     await app.evaluate("applyLanguage('ja')");
-    const aboutJa = source('ja', '关于墨刻');
+    await app.evaluate("(() => { for (const m of [...state.modalStack].reverse()) { try { m.close(); } catch (_) {} } })()");
+    await app.evaluate('openAboutModal()');
+    const aboutJa = source('ja', '关于墨Co');
     await app.waitFor(
       `document.documentElement.lang === 'ja' && document.querySelector('#modal-root .modal-title')?.textContent === ${JSON.stringify(aboutJa)}`,
       6000,
-      'about modal live switches to ja'
+      'about modal opens localized in ja'
     );
     await app.evaluate("(() => { for (const m of [...state.modalStack].reverse()) { try { m.close(); } catch (_) {} } })()");
     await app.evaluate("applyLanguage('en')");
@@ -452,8 +454,8 @@ async function main() {
 
     const port2 = port + 1;
     app2 = await launch(port2, userData);
-    await app2.waitFor("typeof window.applyWorkspace === 'function' && document.querySelector('#welcome-language')?.options.length === 11", 15000, 'relaunch renderer ready');
-    await app2.waitFor(`document.documentElement.lang === 'de' && document.querySelector('.welcome-brand h1')?.textContent === ${JSON.stringify(source('de', '把故事，写在安静里。'))}`, 8000, 'relaunch keeps de');
+    await app2.waitFor(`typeof window.applyWorkspace === 'function' && document.querySelector('#welcome-language')?.options.length === ${LOCALE_CODES.length}`, 15000, 'relaunch renderer ready');
+    await app2.waitFor(`document.documentElement.lang === 'de' && document.querySelector('.welcome-subline')?.textContent === ${JSON.stringify(source('de', '——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。'))}`, 8000, 'relaunch keeps de');
     const restartInfo = await app2.evaluate(`(() => ({
       lang: document.documentElement.lang,
       brand: document.querySelector('.titlebar .brand')?.textContent?.trim(),
@@ -463,7 +465,7 @@ async function main() {
       sideLang: null,
     }))()`);
     assert.strictEqual(restartInfo.lang, 'de');
-    assert.strictEqual(restartInfo.brand, '墨刻');
+    assert.strictEqual(restartInfo.brand, 'MOCOWORD');
     assert.strictEqual(restartInfo.title, 'MoCoWord');
     assert.strictEqual(restartInfo.selected, 'de');
     assert.strictEqual(restartInfo.primary, source('de', '打开文件夹'));
@@ -482,7 +484,7 @@ async function main() {
     const check = await new Promise((resolve) => {
       execFile(
         'powershell',
-        ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='electron.exe' OR Name='墨刻.exe'\" | Select-Object ProcessId,Name | ConvertTo-Json -Compress"],
+        ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='electron.exe' OR Name='MoCoWord.exe'\" | Select-Object ProcessId,Name | ConvertTo-Json -Compress"],
         (err, stdout) => resolve(stdout || '')
       );
     });

@@ -6,7 +6,7 @@ const path = require('path');
 const { cleanWord, getLexiconInfo } = require('./thesaurus');
 
 const BUILTIN_ID = 'cemo-zh';
-const BUILTIN_NAME = '墨刻近义词';
+const BUILTIN_NAME = '墨Co近义词词典';
 
 function computeBuiltinStats() {
   const fallback = {
@@ -44,7 +44,7 @@ const BUILTIN = {
   version: '2.1',
   builtin: true,
   author: 'cocovs',
-  license: '墨刻近义词由 cocovs 制作；词林 Apache-2.0；成语 MIT；jieba 词频 MIT',
+  license: '墨Co近义词词典由 cocovs 制作；词林 Apache-2.0；成语 MIT；jieba 词频 MIT',
   description: `cocovs 制作：${BUILTIN_STATS.entryCount} 个常用/文学/古语/方言词条，${BUILTIN_STATS.relationCount} 条贴切近义、${BUILTIN_STATS.nearCount} 条相近词与 ${BUILTIN_STATS.idiomCount} 条成语/四字格。`,
   entryCount: BUILTIN_STATS.entryCount,
   curatedEntryCount: BUILTIN_STATS.entryCount,

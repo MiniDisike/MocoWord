@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify tag matches package version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}" -replace '^v', ''
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($tag -ne $version) {
+            throw "Tag v$tag does not match package.json version $version"
+          }
+
+      - name: Build and package
+        run: npm run pack
+
+      - name: Archive Windows build
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $zip = "release/MoCoWord-$tag-win64.zip"
+          Compress-Archive -Path "release/MoCoWord-win32-x64/*" -DestinationPath $zip -Force
+          Get-Item $zip | Select-Object FullName, Length
+
+      - name: Publish release (keeps older releases)
+        uses: softprops/action-gh-release@v2
+        with:
+          name: MoCoWord ${{ github.ref_name }}
+          files: release/MoCoWord-${{ github.ref_name }}-win64.zip
+          generate_release_notes: true
+          make_latest: true

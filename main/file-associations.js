@@ -10,15 +10,15 @@ const { CODE_EXTS } = require('./util');
 
 const execFileAsync = promisify(execFile);
 
-const APP_KEY = '墨刻';
+const APP_KEY = 'MoCoWord';
 const CAPABILITIES_KEY = `Software\\${APP_KEY}\\Capabilities`;
 const REGISTERED_APPS_KEY = 'Software\\RegisteredApplications';
 
 const PROG_IDS = {
-  'Moke.Markdown': { label: '墨刻 Markdown 文档', icon: 'md.ico' },
-  'Moke.Text': { label: '墨刻 文本文档', icon: 'txt.ico' },
-  'Moke.Code': { label: '墨刻 代码文档', icon: 'code.ico' },
-  'Moke.Word': { label: '墨刻 Word 文档', icon: 'doc.ico' },
+  'Moke.Markdown': { label: 'MoCoWord Markdown 文档', icon: 'md.ico' },
+  'Moke.Text': { label: 'MoCoWord 文本文档', icon: 'txt.ico' },
+  'Moke.Code': { label: 'MoCoWord 代码文档', icon: 'code.ico' },
+  'Moke.Word': { label: 'MoCoWord Word 文档', icon: 'doc.ico' },
 };
 
 const GROUPS = {
@@ -149,7 +149,7 @@ async function apply(settings, { app } = {}) {
 
   
   if (plan.anyEnabled) {
-    await reg(['add', `HKCU\\${CAPABILITIES_KEY}`, '/v', 'ApplicationName', '/t', 'REG_SZ', '/d', '墨刻', '/f']);
+    await reg(['add', `HKCU\\${CAPABILITIES_KEY}`, '/v', 'ApplicationName', '/t', 'REG_SZ', '/d', 'MoCoWord', '/f']);
     await reg(['add', `HKCU\\${CAPABILITIES_KEY}`, '/v', 'ApplicationDescription', '/t', 'REG_SZ', '/d', '本地优先的文档资料工作台', '/f']);
     await reg(['add', `HKCU\\${CAPABILITIES_KEY}`, '/v', 'ApplicationIcon', '/t', 'REG_SZ', '/d', `"${exePath}",0`, '/f']);
     await reg(['add', `HKCU\\${REGISTERED_APPS_KEY}`, '/v', APP_KEY, '/t', 'REG_SZ', '/d', CAPABILITIES_KEY, '/f']);

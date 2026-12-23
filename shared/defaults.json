@@ -80,6 +80,9 @@
   "storage": {
     "metaPath": ""
   },
+  "updates": {
+    "autoCheck": true
+  },
   "rules": [
     {
       "id": "cn-double",

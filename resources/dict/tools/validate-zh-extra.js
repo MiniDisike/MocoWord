@@ -180,7 +180,7 @@ function main() {
     .sort((a, b) => b[1] - a[1])
     .map(([tag, count]) => `${tag}:${count}`)
     .join(' ');
-  console.log('墨刻近义词 · 精选层校验');
+  console.log('MoCoWord近义词 · 精选层校验');
   console.log(
     `词条 ${stats.entries}（含相近词 ${stats.entriesWithNear}，多义项 ${stats.multiSenseEntries}，方言相关 ${stats.dialectEntries}）`
   );

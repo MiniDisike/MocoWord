@@ -396,7 +396,7 @@ async function verifyBackup(backupDir, options = {}) {
   const resolved = path.resolve(backupDir);
   const type = options.type || detectType(resolved);
   if (!type) {
-    return { ok: false, status: 'corrupt', type: 'unknown', errors: ['不是墨刻工作区或备份目录'], checked: 0 };
+    return { ok: false, status: 'corrupt', type: 'unknown', errors: ['不是墨Co工作区或备份目录'], checked: 0 };
   }
   const broker = options.broker || getKeyBroker();
   let header = options.header || null;

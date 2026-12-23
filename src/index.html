@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: inkasset:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>墨刻</title>
+  <title>MoCoWord</title>
   <style>
     
     html, body { background: #0f1217; }
@@ -24,14 +24,14 @@
         <i class="boot-dot"></i>
         <i class="boot-dot"></i>
       </span>
-      <span class="boot-sub">墨刻</span>
+      <span class="boot-sub">MoCoWord</span>
     </div>
   </div>
   <div id="app" class="app app-booting">
     <header class="titlebar">
       <div class="titlebar-left">
         <div class="brand">
-          <span class="brand-mark no-i18n" title="MocoWord">MOCOWORD</span>
+          <span class="brand-mark no-i18n" title="MoCoWord">MOCOWORD</span>
         </div>
         <button id="workspace-chip" class="workspace-chip" title="工作区菜单">
           <svg class="icon"><use href="#i-folder"></use></svg>
@@ -194,7 +194,10 @@
               <button id="btn-appearance-doc" class="icon-btn fmt-btn" title="字体、字号与文字颜色" aria-label="外观设置">Aa</button>
             </div>
             <button id="btn-format-toggle" class="icon-btn fmt-toggle" type="button" title="收起格式工具栏" aria-label="收起格式工具栏" aria-expanded="true">
-              <svg class="icon"><use href="#i-panel"></use></svg>
+              <svg class="icon fmt-toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect class="fmt-toggle-frame" x="4.5" y="5" width="15" height="14" rx="2"/>
+                <path class="fmt-toggle-line" d="M12 5v14"/>
+              </svg>
             </button>
             <span class="divider-v"></span>
             <button id="btn-annotation-mode" class="text-btn anno-toggle" title="批注模式：显示朱砂批注标记，点击标记打开批注小窗" aria-label="批注模式">批注<span id="annotation-count" class="anno-count" hidden></span></button>
@@ -216,7 +219,7 @@
         <div class="editor-wrap">
           <div id="editor-host" class="editor-host"></div>
           <div id="editor-empty" class="editor-empty">
-            <span class="brand-wordmark empty-wordmark no-i18n" title="MocoWord">MOCOWORD</span>
+            <span class="brand-wordmark empty-wordmark no-i18n" title="MoCoWord">MOCOWORD</span>
             <h2>把故事写进安静里</h2>
             <p>从左侧选择一篇文档，或新建一篇。</p>
             <button id="btn-empty-new" class="primary-btn">新建文档</button>
@@ -461,7 +464,7 @@
                 <button id="btn-remove-pack" class="mini-btn" type="button">移除当前词库</button>
               </div>
               <div id="thesaurus-pack-info" class="form-hint" style="margin-top:6px"></div>
-              <div class="form-hint">内置「墨刻近义词」不可删除；外部词库按 JSON/CSV 导入，只在本地读取。</div>
+              <div class="form-hint">内置「墨Co近义词词典」不可删除；外部词库按 JSON/CSV 导入，只在本地读取。</div>
             </div>
 
             <div class="setting-block" id="annotation-style-block">
@@ -502,6 +505,25 @@
               <p class="hint">引号、括号或任意成对符号内的文字，可以自动换色、换字体。规则即时生效，不改变正文。</p>
               <div id="rule-list" class="rule-list"></div>
             </div>
+
+            <div class="setting-block" id="update-block">
+              <label class="setting-label">软件更新</label>
+              <div class="form-hint">当前版本 <span id="update-current-version"></span></div>
+              <div class="form-hint" id="update-status"></div>
+              <div class="switch-list" style="border-top:0;padding-top:2px">
+                <label class="switch-row"><span>自动检查更新</span><input id="set-auto-update" type="checkbox" checked></label>
+              </div>
+              <div class="tool-actions" style="margin-top:6px">
+                <button id="btn-check-update" class="mini-btn" type="button">检查更新</button>
+                <button id="btn-install-update" class="mini-btn" type="button" hidden>下载并安装</button>
+              </div>
+            </div>
+
+            <div class="app-credits">
+              <div class="app-credits-line"><span class="app-credits-brand no-i18n">MoCoWordMoco</span><span> Oilinstor制作 遵守MIT开源协议</span></div>
+              <div class="app-credits-line">您可利用人工智能添加您所需的任何功能。</div>
+              <div class="app-credits-version"><span>版本号</span> <span id="app-version"></span></div>
+            </div>
           </section>
 
           <section id="insp-associations" class="inspector-panel" hidden>
@@ -511,7 +533,7 @@
             </div>
 
             <div class="setting-block">
-              <label class="setting-label">用墨刻打开</label>
+              <label class="setting-label">用墨Co打开</label>
               <div class="switch-list assoc-list" style="border-top:0;margin-bottom:8px">
                 <label class="switch-row assoc-row">
                   <img class="assoc-icon" src="../assets/file-icons/md.png" alt="">
@@ -539,7 +561,7 @@
                   <input id="assoc-docx" type="checkbox">
                 </label>
               </div>
-              <div class="form-hint">Windows 10/11 会保护“默认应用”：这里会先把墨刻注册为可选的打开方式，并在该扩展名没有默认程序时接管默认值。若系统没有立即切换，请在“设置 → 默认应用”里确认。</div>
+              <div class="form-hint">Windows 10/11 会保护“默认应用”：这里会先把墨Co注册为可选的打开方式，并在该扩展名没有默认程序时接管默认值。若系统没有立即切换，请在“设置 → 默认应用”里确认。</div>
               <div class="form-hint">关联只对当前 Windows 用户生效；移动应用文件夹后重新启动一次即可更新路径。</div>
               <div class="form-hint">PDF 目前只用于导出。</div>
             </div>
@@ -671,7 +693,7 @@
         <select id="welcome-language" class="welcome-language-select" autocomplete="off" aria-label="界面语言"></select>
       </label>
       <div class="welcome-brand">
-        <span class="brand-wordmark no-i18n" title="MocoWord">MOCOWORD</span>
+        <span class="brand-wordmark no-i18n" title="MoCoWord">MOCOWORD</span>
         <img class="welcome-hero no-i18n" src="../assets/moco-ui.png" alt="">
         <p class="welcome-subline">——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。</p>
       </div>
@@ -711,7 +733,7 @@
         <div><span class="feature-mark">02</span><strong>资料库</strong><p>右键存档术语，右侧一点插入正文。</p></div>
         <div><span class="feature-mark">03</span><strong>本地安全</strong><p>无账户、无云端；保险箱加密保存。</p></div>
       </div>
-      <div class="welcome-foot" id="welcome-foot">墨刻 · 本地优先 · 你的文字只属于你</div>
+      <div class="welcome-foot" id="welcome-foot">墨Co · 本地优先 · 你的文字只属于你</div>
     </div>
   </div>
 
@@ -758,7 +780,7 @@
 
   <div id="privacy-shield" class="privacy-shield" hidden>
     <div class="privacy-card">
-      <span class="brand-wordmark privacy-wordmark no-i18n" title="MocoWord">MOCOWORD</span>
+      <span class="brand-wordmark privacy-wordmark no-i18n" title="MoCoWord">MOCOWORD</span>
       <h2>写作区已暂时隐藏</h2>
       <p>窗口失去焦点或长时间无操作时自动遮挡。</p>
       <button id="btn-privacy-return" class="primary-btn">回到写作</button>

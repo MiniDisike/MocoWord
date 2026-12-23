@@ -34,7 +34,7 @@ const MAX_IDIOMS = 12;
 const MAX_NEAR_FALLBACK = 18;
 const MAX_REVERSE_ITEMS = 4;
 
-const LEXICON_NAME = '墨刻近义词';
+const LEXICON_NAME = '墨Co近义词词典';
 const LEXICON_AUTHOR = 'cocovs';
 const SOURCE_CURATED = `${LEXICON_NAME} · 精选`;
 const SOURCE_REVERSE = `${LEXICON_NAME} · 精选 · 反向`;
@@ -405,7 +405,7 @@ function readCompiledBook() {
       }
       return extra;
     } catch (error) {
-      console.error('墨刻词库数据库读取失败，改读缓存', error);
+      console.error('墨Co词库数据库读取失败，改读缓存', error);
     }
   }
   const cachePath = path.join(buildDir, 'zh.cache.json');
@@ -1286,7 +1286,7 @@ async function lookupEnglish(original) {
       language: 'en',
       synonyms: [],
       idioms: englishIdioms(query),
-      sources: ['WordNet 3.0', '墨刻近义词 · 精选'],
+      sources: ['WordNet 3.0', '墨Co近义词词典 · 精选'],
       notFound: true,
     };
   }
@@ -1346,7 +1346,7 @@ async function lookupEnglish(original) {
       seenText.add(String(word).toLowerCase());
       synonyms.push({
         text: word,
-        source: '墨刻近义词 · 精选',
+        source: '墨Co近义词词典 · 精选',
         pos: '',
         definition: '',
         score: 200 - synonyms.length,
@@ -1362,7 +1362,7 @@ async function lookupEnglish(original) {
     language: 'en',
     synonyms: synonyms.slice(0, 50),
     idioms: englishIdioms(query),
-    sources: ['WordNet 3.0（Princeton）', '墨刻近义词 · 精选'],
+    sources: ['WordNet 3.0（Princeton）', '墨Co近义词词典 · 精选'],
   };
 }
 
@@ -1380,7 +1380,7 @@ function englishIdioms(word) {
   return list.map((item, index) => ({
     text: item.text,
     explanation: item.meaning || '',
-    source: '墨刻近义词 · 精选 · 英文习语',
+    source: '墨Co近义词词典 · 精选 · 英文习语',
     score: 140 - index,
   }));
 }

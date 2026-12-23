@@ -38,15 +38,59 @@ const { splitFrontmatter } = importer;
 const nowIso = () => new Date().toISOString();
 const uid = (prefix) => `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`;
 const TERM_SCOPES = ['document', 'volume', 'workspace'];
+
+function assetDisplayName(name) {
+  return String(name || '').replace(/^[0-9a-f]{16}-/i, '');
+}
+
+function uniqueMergeAssetName(name, taken, suffix) {
+  const ext = posixExtname(String(name || ''));
+  let base = ext ? String(name).slice(0, -ext.length) : String(name || '');
+  base = base.replace(/ -moco[^()]*?( \(\d+\))?$/i, '').trim() || 'image';
+  const tail = suffix || '-moco导入';
+  let candidate = `${base}${tail}${ext}`;
+  let n = 2;
+  while (taken.has(candidate)) {
+    candidate = `${base}${tail} (${n})${ext}`;
+    n += 1;
+  }
+  return candidate;
+}
+
+function rekeyMarkerRaw(raw, used) {
+  const m = String(raw || '').match(/^(<!--\s*ink:[A-Za-z0-9_.-]+\s+)(\{[\s\S]*?\})(\s*-->)$/);
+  if (!m) return raw;
+  let json;
+  try {
+    json = JSON.parse(m[2]);
+  } catch (_) {
+    return raw;
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return raw;
+  let changed = false;
+  for (const field of ['id', 'noteId', 'entityId', 'mentionId']) {
+    if (!json[field]) continue;
+    let value = String(json[field]);
+    while (used.has(value)) {
+      value = `${field.replace(/Id$/, '')}-${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+    }
+    used.add(value);
+    if (value !== json[field]) {
+      json[field] = value;
+      changed = true;
+    }
+  }
+  return changed ? `${m[1]}${JSON.stringify(json)}${m[3]}` : raw;
+}
 function normalizeTermScope(scope) {
   return TERM_SCOPES.includes(scope) ? scope : null;
 }
 
 
-const META_README = `MocoWord / 墨刻 · .inkwell
+const META_README = `墨Co（MoCoWord） · .inkwell
 
 中文
-本文件夹由 MocoWord（墨刻）在打开工作区时自动创建，用来存放这个工作区的配套资料，而不是你的正文：
+本文件夹由 墨Co 在打开工作区时自动创建，用来存放这个工作区的配套资料，而不是你的正文：
 - project.json：工作区清单（文档列表、顺序、标题与工作区设置）
 - versions/：文档的历史版本
 - sidecar/：文档旁车资料（批注、图片样式等标记；正文文件保持干净）
@@ -57,7 +101,7 @@ const META_README = `MocoWord / 墨刻 · .inkwell
 请不要在软件运行时手动修改或删除这里的文件。确认不再需要这些配套资料后，可以整体删除本文件夹；删除前建议先备份工作区。
 
 English
-This folder is created automatically by MocoWord when a workspace is opened. It stores supporting data for the workspace, not your documents themselves:
+This folder is created automatically by MoCoWord when a workspace is opened. It stores supporting data for the workspace, not your documents themselves:
 - project.json: the workspace manifest (document list, order, titles and workspace settings)
 - versions/: document version history
 - sidecar/: per-document sidecar data (annotation and image markers; document files stay clean)
@@ -68,15 +112,15 @@ This folder is created automatically by MocoWord when a workspace is opened. It 
 Please do not edit or delete files here while the app is running. If you no longer need this data, you can delete the whole folder; backing up the workspace first is recommended.
 `;
 
-const META_README_EXTERNAL = `MocoWord / 墨刻 · workspace-meta
+const META_README_EXTERNAL = `墨Co（MoCoWord） · workspace-meta
 
 中文
-本文件夹是 MocoWord（墨刻）为“直接打开的文件”建立的集中资料目录，按原文件夹路径分级存放，避免在用户的每个文档文件夹里都生成 .inkwell。
+本文件夹是 墨Co 为“直接打开的文件”建立的集中资料目录，按原文件夹路径分级存放，避免在用户的每个文档文件夹里都生成 .inkwell。
 其中保存：工作区清单、版本历史、回收站与恢复草稿等配套资料，不包含你的正文文件本身。
 请在软件运行时不要手动修改。确认不需要后，可以整体删除本目录；下次打开同名文件夹时会重新建立。
 
 English
-This folder is MocoWord's central metadata location for files opened directly. Entries are grouped by the original folder path so that a .inkwell folder does not appear in every document folder.
+This folder is MoCoWord's central metadata location for files opened directly. Entries are grouped by the original folder path so that a .inkwell folder does not appear in every document folder.
 It stores the workspace manifest, version history, trash and recovery drafts, not your documents themselves.
 Do not edit it while the app is running. If it is no longer needed, you can delete this directory; it will be recreated the next time the same folder is opened.
 `;
@@ -710,6 +754,18 @@ class BaseWorkspace {
           });
         }
       }
+      let needsRescan = false;
+      for (const rel of changedPaths) {
+        if (needsRescan) break;
+        if (this.findDocByPath(rel) || rel.startsWith('assets/')) continue;
+        try {
+          const stat = await fsp.stat(safeJoin(this.root, rel));
+          if (stat.isFile() && isTextFile(rel)) needsRescan = true;
+          else if (stat.isDirectory() && !this.manifest.folders.includes(rel)) needsRescan = true;
+        } catch (_) {
+          
+        }
+      }
       const assetChanged = changedPaths.some((rel) => rel.startsWith('assets/'));
       try {
         this._watchCallback({
@@ -717,6 +773,7 @@ class BaseWorkspace {
           docs,
           manifestChanged,
           assetChanged,
+          needsRescan,
           at: nowIso(),
         });
       } catch (_) {
@@ -4434,13 +4491,13 @@ class BaseWorkspace {
       assets,
       meta: {
         doc: { title: doc.title, type: doc.type, path: doc.path },
-        source: { app: 'MocoWord', workspace: this.type },
+        source: { app: 'MoCoWord', workspace: this.type },
       },
     });
     return { ...result, doc: this.publicDoc(doc) };
   }
 
-  async importDocumentBundle(filePath, { parent = '', type = null } = {}) {
+  async importDocumentBundle(filePath, { parent = '', type = null, merge = false, mergeSuffix = '' } = {}) {
     this.ensureWritable();
     const parsed = await bundle.readDocumentBundle(filePath);
     const declaredType = parsed.metadata?.doc?.type;
@@ -4456,6 +4513,112 @@ class BaseWorkspace {
               ? this.volumeFolder(this.manifest.volumes[0])
               : ''
         : parent;
+    const appendUnplaced = async (doc, unplacedMarkers) => {
+      if (!unplacedMarkers.length) return;
+      const meta = this.manifest.docs[doc.id];
+      const old = await this.readSidecarPayload(meta);
+      const payload = old.payload || {
+        version: sidecar.SIDECAR_VERSION,
+        docId: doc.id,
+        markers: [],
+      };
+      const known = new Set((payload.markers || []).map((marker) => sidecar.markerKey(marker)));
+      for (const marker of unplacedMarkers) {
+        if (known.has(sidecar.markerKey(marker))) continue;
+        payload.markers.push({ ...marker, unplaced: true });
+      }
+      payload.updatedAt = new Date().toISOString();
+      await this.writeSidecarRaw(meta, await this.encodeSidecar(payload, meta));
+    };
+    let mergeTarget = null;
+    if (merge === true) {
+      const wantedPath = String(parsed.metadata?.doc?.path || '').trim();
+      const wantedTitle = String(parsed.metadata?.doc?.title || '').trim();
+      const fallbackTitle = deriveTitle(parsed.mainContent || '', name);
+      if (wantedPath) mergeTarget = this.findDocByPath(wantedPath) || null;
+      if (!mergeTarget) {
+        mergeTarget =
+          this.allDocs().find(
+            (doc) =>
+              doc.type === docType &&
+              ((wantedTitle && doc.title === wantedTitle) || (fallbackTitle && doc.title === fallbackTitle))
+          ) || null;
+      }
+    }
+    if (mergeTarget) {
+      const doc = mergeTarget;
+      const taken = new Set(
+        (this.manifest.assets || [])
+          .filter((asset) => asset.docId === doc.id)
+          .map((asset) => assetDisplayName(asset.name || posixBasename(asset.path)))
+      );
+      const replacements = [];
+      const failedAssets = [];
+      let importedAssets = 0;
+      for (const asset of parsed.assets) {
+        const original = assetDisplayName(posixBasename(String(asset.name || 'image.png')));
+        try {
+          const unique = uniqueMergeAssetName(original, taken, mergeSuffix);
+          taken.add(unique);
+          const imported = await this.importImageBuffer({ docId: doc.id, name: unique, data: asset.data });
+          importedAssets += 1;
+          const rel = String(asset.name || '').replace(/^assets\//, '');
+          if (!rel) continue;
+          replacements.push([`/assets/${rel}`, `/${imported.path}`]);
+          replacements.push([`assets/${rel}`, imported.path]);
+        } catch (_) {
+          failedAssets.push(original);
+        }
+      }
+      replacements.sort((a, b) => b[0].length - a[0].length);
+      let incoming = parsed.mainContent || '';
+      for (const [from, to] of replacements) {
+        if (!from) continue;
+        incoming = incoming.split(from).join(to);
+      }
+      const existing = (await this.readDocFile(doc)).content;
+      const oldSide = await this.readSidecarPayload(doc);
+      const usedIds = new Set();
+      for (const text of [existing, ...(oldSide.payload?.markers || []).map((marker) => marker.raw)]) {
+        for (const m of String(text || '').matchAll(/"id"\s*:\s*"([^"]+)"/g)) usedIds.add(m[1]);
+      }
+      incoming = incoming.replace(
+        /<!--\s*ink:[A-Za-z0-9_.-]+\s+\{[\s\S]*?\}\s*-->/g,
+        (raw) => rekeyMarkerRaw(raw, usedIds)
+      );
+      let unplacedMarkers = [];
+      if (parsed.sidecar && Array.isArray(parsed.sidecar.markers) && parsed.sidecar.markers.length) {
+        const payload = {
+          ...parsed.sidecar,
+          markers: parsed.sidecar.markers.map((marker) => ({
+            ...marker,
+            raw: rekeyMarkerRaw(marker.raw, usedIds),
+          })),
+        };
+        const applied = sidecar.applyToText(incoming, payload, { docTitle: doc.title });
+        incoming = applied.content;
+        unplacedMarkers = applied.unplaced;
+      }
+      const mergedContent = `${existing.replace(/\s+$/, '')}\n\n---\n\n${incoming.replace(/^\s+/, '')}\n`;
+      const saved = await this.writeDoc({
+        docId: doc.id,
+        content: mergedContent,
+        encoding: doc.encoding || 'utf8',
+        eol: doc.eol || '\n',
+        bom: doc.bom === true,
+      });
+      const warnings = [];
+      if (failedAssets.length) warnings.push({ code: 'asset-failed', count: failedAssets.length });
+      if (unplacedMarkers.length) warnings.push({ code: 'sidecar-unplaced', count: unplacedMarkers.length });
+      await appendUnplaced(doc, unplacedMarkers);
+      return {
+        doc: saved.doc,
+        state: this.getPublicState(),
+        warnings,
+        assets: importedAssets,
+        merged: true,
+      };
+    }
     const created = await this.createDoc({
       parent: targetParent,
       name,
@@ -4506,27 +4669,13 @@ class BaseWorkspace {
       eol: '\n',
       bom: false,
     });
-    if (unplacedMarkers.length) {
-      const meta = this.manifest.docs[doc.id];
-      const old = await this.readSidecarPayload(meta);
-      const payload = old.payload || {
-        version: sidecar.SIDECAR_VERSION,
-        docId: doc.id,
-        markers: [],
-      };
-      const known = new Set((payload.markers || []).map((marker) => sidecar.markerKey(marker)));
-      for (const marker of unplacedMarkers) {
-        if (known.has(sidecar.markerKey(marker))) continue;
-        payload.markers.push({ ...marker, unplaced: true });
-      }
-      payload.updatedAt = new Date().toISOString();
-      await this.writeSidecarRaw(meta, await this.encodeSidecar(payload, meta));
-    }
+    await appendUnplaced(doc, unplacedMarkers);
     return {
       doc: saved.doc,
       state: this.getPublicState(),
       warnings,
       assets: importedAssets,
+      merged: false,
     };
   }
 

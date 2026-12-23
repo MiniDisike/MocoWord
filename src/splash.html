@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-  <title>墨刻</title>
+  <title>MoCoWord</title>
   <style>
     :root {
       --splash-bg: #0b0e12;
@@ -168,10 +168,10 @@
   </style>
 </head>
 <body>
-  <div class="stage" role="status" id="splash-stage" aria-label="墨刻正在启动">
+  <div class="stage" role="status" id="splash-stage" aria-label="墨Co正在启动">
     <div class="seal" aria-hidden="true">M</div>
     <div class="middle">
-      <div class="brand"><span class="zh" id="splash-brand">墨刻</span><span class="en" id="splash-sub">MOCOWORD</span></div>
+      <div class="brand"><span class="zh" id="splash-brand">MoCoWord</span><span class="en" id="splash-sub">MOCOWORD</span></div>
       <div class="track" aria-hidden="true"><div class="runner"></div></div>
     </div>
     <div class="status" id="splash-status">正在准备</div>
@@ -179,8 +179,8 @@
   <script>
     (function () {
       var labels = {
-        'zh-CN': { brand: '墨刻', sub: 'MOCOWORD', status: '正在准备', aria: '墨刻正在启动' },
-        'zh-TW': { brand: '墨刻', sub: 'MOCOWORD', status: '正在準備', aria: '墨刻正在啟動' },
+        'zh-CN': { brand: '墨Co', sub: 'MOCOWORD', status: '正在准备', aria: '墨Co 正在启动' },
+        'zh-TW': { brand: '墨Co', sub: 'MOCOWORD', status: '正在準備', aria: '墨Co 正在啟動' },
         en: { brand: 'MoCoWord', sub: '', status: 'Preparing', aria: 'MoCoWord is starting' },
         ja: { brand: 'MoCoWord', sub: '', status: '準備中', aria: 'MoCoWord を起動しています' },
         ko: { brand: 'MoCoWord', sub: '', status: '준비 중', aria: 'MoCoWord 시작 중' },
@@ -190,6 +190,8 @@
         pt: { brand: 'MoCoWord', sub: '', status: 'Preparando', aria: 'Iniciando o MoCoWord' },
         ru: { brand: 'MoCoWord', sub: '', status: 'Подготовка', aria: 'Запуск MoCoWord' },
         it: { brand: 'MoCoWord', sub: '', status: 'Preparazione', aria: 'Avvio di MoCoWord' },
+        hi: { brand: 'MoCoWord', sub: '', status: 'तैयार हो रहा है', aria: 'MoCoWord शुरू हो रहा है' },
+        sw: { brand: 'MoCoWord', sub: '', status: 'Inaandaa', aria: 'MoCoWord inaanza' },
       };
       var lang = 'zh-CN';
       try {

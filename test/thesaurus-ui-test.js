@@ -137,7 +137,7 @@ async function openWord(app, text, from, to) {
   const port = 9357;
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'inkwell-thesaurus-ui-'));
   const userData = path.join(base, 'user-data');
-  const workspace = await createProject({ mode: 'normal', parentPath: base, name: '墨刻词库界面检查' });
+  const workspace = await createProject({ mode: 'normal', parentPath: base, name: '墨Co词库界面检查' });
   let app = null;
   try {
     app = await launch(port, userData);
@@ -152,7 +152,7 @@ async function openWord(app, text, from, to) {
       window.applyWorkspace(result);
       return result.name;
     })()`);
-    await app.waitFor("document.querySelector('#workspace-name').textContent.includes('墨刻词库界面检查')", 8000, '工作区打开');
+    await app.waitFor("document.querySelector('#workspace-name').textContent.includes('墨Co词库界面检查')", 8000, '工作区打开');
     await sleep(600);
 
     const builtinMeta = await app.evaluate(`window.ink.thesaurusPacks().then((x) => x.packs.find((p) => p.id === 'cemo-zh'))`);
@@ -203,7 +203,7 @@ async function openWord(app, text, from, to) {
     assert(panel.tierHeads.some((t) => t.includes('相近词')), '相近词分组头');
     assert(panel.tierHeads.every((t) => !t.includes('多数语境可直接替换')), '贴切近义不再显示“多数语境可直接替换”');
     assert.strictEqual(panel.sourceLines, 0, '词条不再逐条显示来源与点击替换行');
-    assert.strictEqual(panel.footer.includes('本地词典·墨刻近义词'), true, '页脚只显示本地词典与名称');
+    assert.strictEqual(panel.footer.includes('本地词典·墨Co近义词词典'), true, '页脚只显示本地词典与名称');
     assert(!panel.footer.includes('点击替换') && !panel.footer.includes('cocovs'), '页脚不再显示点击替换与署名');
     assert(!panel.footer.includes('独家'), '页脚不再出现“独家”字样');
     assert(!panel.closeWords.includes('写字'), '写字不作为“写下”的贴切近义');

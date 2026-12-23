@@ -120,8 +120,8 @@ async function main() {
   const overrides = {};
   
   const fixedAll = { 墨: '墨' };
-  const brandByLocale = (code) => (code === 'zh-TW' ? '墨刻' : 'MoCoWord');
-  const fixedBrandKeys = ['墨刻', '墨刻导出', '墨刻 · 离线电子书'];
+  const brandByLocale = (code) => (code === 'zh-TW' ? 'MoCoWord' : 'MoCoWord');
+  const fixedBrandKeys = ['MoCoWord', '墨Co导出', '墨Co · 离线电子书'];
 
   
   
@@ -129,15 +129,15 @@ async function main() {
   for (const [k, v] of Object.entries(enOverrides)) {
     overrides.en[k] = v;
   }
-  overrides.en['墨刻'] = 'MoCoWord';
+  overrides.en['MoCoWord'] = 'MoCoWord';
 
   
   const tw = {};
   for (const k of fixedBrandKeys) {
     if (!validKeys.has(k)) continue;
-    if (k === '墨刻') tw[k] = '墨刻';
-    else if (k === '墨刻导出') tw[k] = '墨刻匯出';
-    else tw[k] = '墨刻 · 離線電子書';
+    if (k === 'MoCoWord') tw[k] = 'MoCoWord';
+    else if (k === '墨Co导出') tw[k] = 'MoCoWord匯出';
+    else tw[k] = 'MoCoWord · 離線電子書';
   }
   if (validKeys.has('墨')) tw['墨'] = '墨';
   overrides['zh-TW'] = { ...fixedAll, ...tw, ...(manual['zh-TW'] || {}) };
@@ -173,12 +173,12 @@ async function main() {
     }
     const dict = {
       ...fixedAll,
-      墨刻: brandByLocale(code),
-      '墨刻导出': code === 'zh-TW' ? '墨刻匯出' : 'Exported by MoCoWord',
-      '墨刻 · 离线电子书': code === 'zh-TW' ? '墨刻 · 離線電子書' : 'MoCoWord · Offline eBook',
+      MoCoWord: brandByLocale(code),
+      '墨Co导出': code === 'zh-TW' ? 'MoCoWord匯出' : 'Exported by MoCoWord',
+      '墨Co · 离线电子书': code === 'zh-TW' ? 'MoCoWord · 離線電子書' : 'MoCoWord · Offline eBook',
     };
     for (const k of keysToTranslate) {
-      if (k === '墨刻' || k === '墨刻导出' || k === '墨刻 · 离线电子书') continue;
+      if (k === 'MoCoWord' || k === '墨Co导出' || k === '墨Co · 离线电子书') continue;
       const v = langCache[k];
       if (v) dict[k] = v;
     }

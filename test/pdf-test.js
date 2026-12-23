@@ -11,7 +11,7 @@ app.whenReady().then(async () => {
       { title: '第一章', content: '# 第一章 灯下\n\n“你好。”沈砚说。\n\n' + '这是一段测试文字。'.repeat(200) },
       { title: '第二章', content: '# 第二章 渡口\n\n第二段。\n' },
     ];
-    const html = await buildHtml('PDF 测试书', '墨刻', docs);
+    const html = await buildHtml('PDF 测试书', 'MoCoWord', docs);
     const win = new BrowserWindow({
       show: false,
       webPreferences: { sandbox: true, javascript: false },

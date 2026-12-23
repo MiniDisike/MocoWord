@@ -5,6 +5,7 @@ const fsp = require('fs').promises;
 const os = require('os');
 const path = require('path');
 const bundle = require('../main/bundle');
+const { zipSync, strToU8 } = require('fflate');
 
 (async () => {
   const base = await fsp.mkdtemp(path.join(os.tmpdir(), 'inkwell-bundle-'));
@@ -31,8 +32,24 @@ const bundle = require('../main/bundle');
     assert.strictEqual(read.assets[0].data.toString(), 'asset-bytes');
 
     assert(read.readme.includes('相关资料为主文档的资料集'), '中文说明');
-    assert(read.readme.includes('download and install the open-source project MocoWord'), '英文说明');
+    assert(read.readme.includes('download and install the open-source project MoCoWord'), '英文说明');
     assert(read.readme.includes('https://github.com/MiniDisike/MocoWord'), '项目地址');
+
+    const legacyPath = path.join(base, 'legacy.mocoword');
+    await fsp.writeFile(
+      legacyPath,
+      Buffer.from(
+        zipSync({
+          'story.md': strToU8('旧资料包正文'),
+          'MocoWord/metadata.json': strToU8(JSON.stringify({ format: 'mocoword-bundle', mainFile: 'story.md' })),
+          'MocoWord/assets/a/b.png': new Uint8Array([1, 2, 3]),
+        })
+      )
+    );
+    const legacy = await bundle.readDocumentBundle(legacyPath);
+    assert.strictEqual(legacy.mainContent, '旧资料包正文', 'legacy bundle content');
+    assert.strictEqual(legacy.assets.length, 1, 'legacy bundle assets');
+    assert.strictEqual(legacy.assets[0].data.length, 3, 'legacy asset bytes');
 
     const readme = bundle.buildBundleReadme({ mainFile: 'a.md', assetCount: 0 });
     assert(readme.includes('Main document: a.md'));

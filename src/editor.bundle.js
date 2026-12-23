@@ -27814,12 +27814,14 @@
       background: "var(--panel)"
     },
     ".cm-image-block figcaption": {
+      display: "none",
       marginTop: "5px",
       color: "var(--text-3)",
       fontFamily: "var(--ui-font)",
       fontSize: ".78em",
       letterSpacing: ".02em"
     },
+    ".cm-image-block.caption-open figcaption": { display: "block" },
     ".cm-image-inline": {
       display: "inline-block",
       verticalAlign: "middle",
@@ -28320,6 +28322,7 @@
       img.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (this.block) node.classList.toggle("caption-open");
         this.onImageClick?.({
           src: this.image.src,
           alt: this.image.alt || "",

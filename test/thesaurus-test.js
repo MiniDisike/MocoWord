@@ -117,7 +117,7 @@ function assertSynonymShape(result, label) {
     assert(fs.existsSync(path.join(dir, file)), `missing ${file}`);
   }
 
-  console.log('--- 墨刻近义词精选层结构 ---');
+  console.log('--- 墨Co近义词词典精选层结构 ---');
   const extra = JSON.parse(fs.readFileSync(path.join(dir, 'zh-extra.json'), 'utf8'));
 
   const extraKeys = Object.keys(extra);
@@ -270,14 +270,14 @@ function assertSynonymShape(result, label) {
     const r = await thesaurus.lookup(word);
     const hit = find(r, expectedClose);
     assert(hit && hit.tier === 'close', `${word}: derived close ${expectedClose}`);
-    assert(hit.source === '墨刻近义词 · 词网互查', `${word}: derived source`);
+    assert(hit.source === '墨Co近义词词典 · 词网互查', `${word}: derived source`);
     assertSynonymShape(r, word);
   }
   const xinshang = await thesaurus.lookup('欣赏');
   assert(xinshang.synonyms.some((x) => x.tier === 'close'), '欣赏: now has close synonyms');
   for (const word of ['观赏', '赏识', '赞赏', '喜欢']) {
     const hit = find(xinshang, word);
-    assert(hit && hit.tier === 'close' && hit.source === '墨刻近义词 · 精选补全', `欣赏: supplemented close ${word}`);
+    assert(hit && hit.tier === 'close' && hit.source === '墨Co近义词词典 · 精选补全', `欣赏: supplemented close ${word}`);
   }
   assert(find(xinshang, '喜爱') && find(xinshang, '喜爱').tier === 'near', '欣赏: related words kept in near');
   assert(!xinshang.groups[0].gloss.includes('同组'), '欣赏: gloss is not a filing note');
@@ -346,8 +346,8 @@ function assertSynonymShape(result, label) {
   expectItems(shy, ['享用', '受益'], '受用');
   expectItems(shy, ['受益匪浅'], '受用', 'idioms');
   assert(shy.synonyms.filter((x) => x.tier === 'close').length >= 2 && shy.synonyms.filter((x) => x.tier === 'near').every((x) => x.note), '受用: close items and noted near items');
-  assert(shy.synonyms.some((x) => x.source === '墨刻近义词 · 精选'), '受用: curated source');
-  assert.strictEqual(shy.lexicon.name, '墨刻近义词', 'lexicon name');
+  assert(shy.synonyms.some((x) => x.source === '墨Co近义词词典 · 精选'), '受用: curated source');
+  assert.strictEqual(shy.lexicon.name, '墨Co近义词词典', 'lexicon name');
   assert.strictEqual(shy.lexicon.author, 'cocovs', 'lexicon author');
   assertSynonymShape(shy, '受用');
   console.log('受用:', shy.synonyms.map((x) => `${x.text}(${x.tier})`).join(' / '));
@@ -377,7 +377,7 @@ function assertSynonymShape(result, label) {
   expectItems(mosong, ['默念', '默读'], '默诵');
   const mokan = await thesaurus.lookup('默看');
   expectItems(mokan, ['默读', '默念', '默诵'], '默看');
-  assert(mokan.synonyms.every((x) => x.source === '墨刻近义词 · 词网互查'), '默看: derived cross-reference entry');
+  assert(mokan.synonyms.every((x) => x.source === '墨Co近义词词典 · 词网互查'), '默看: derived cross-reference entry');
   assert(mokan.synonyms.filter((x) => x.tier === 'close').length >= 2, '默看: derived close items');
   assert(!mokan.groups[0].gloss.includes('同一类'), '默看: gloss is not a filing note');
   assertSynonymShape(mokan, '默看');

@@ -199,7 +199,7 @@ const payload = {
   phrases,
   maxPhraseLen,
 };
-const js = `/* 墨刻 · 取名器 · 简体→繁体展示转换表（自动生成，勿手改）
+const js = `/* MoCoWord · 取名器 · 简体→繁体展示转换表（自动生成，勿手改）
  * 由 scripts/build-name-hant.js 从 OpenCC（https://github.com/BYVoid/OpenCC ，Apache-2.0）
  * 的 STCharacters / STPhrases 字典中抽取取名器字库实际用到的字与词组。
  * 仅用于界面展示时的字形转换，不改变字库原文。

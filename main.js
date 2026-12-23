@@ -34,6 +34,8 @@ const { makeManager: makeDictionaryManager } = require('./main/dictionaries');
 const { runTextJob } = require('./main/text-service');
 const importer = require('./main/importer');
 const fileAssociations = require('./main/file-associations');
+const desktopShortcut = require('./main/desktop-shortcut');
+const updater = require('./main/updater');
 const docxImport = require('./main/docx');
 const { AccessWatcher } = require('./main/access-watch');
 const { safeJoin, formatTimestamp, safeFileStem } = require('./main/util');
@@ -48,7 +50,7 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-app.setName('墨刻');
+app.setName('MoCoWord');
 if (process.platform === 'win32') app.setAppUserModelId('studio.como.app');
 
 
@@ -56,19 +58,30 @@ function migrateLegacyProfile() {
   try {
     if (process.argv.some((arg) => arg === '--user-data-dir' || arg.startsWith('--user-data-dir='))) return;
     const appData = app.getPath('appData');
-    const oldDir = path.join(appData, '墨境');
-    const newDir = path.join(appData, '墨刻');
-    if (!fs.existsSync(oldDir)) return;
+    const newDir = path.join(appData, 'MoCoWord');
+    const legacyDirs = ['墨刻', '墨境'].map((name) => path.join(appData, name));
+    if (!legacyDirs.some((dir) => fs.existsSync(dir))) return;
     fs.mkdirSync(newDir, { recursive: true });
-    for (const name of ['settings.json', 'recents.json']) {
-      const from = path.join(oldDir, name);
-      const to = path.join(newDir, name);
-      if (fs.existsSync(from) && !fs.existsSync(to)) fs.copyFileSync(from, to);
-    }
-    const oldDict = path.join(oldDir, 'dictionaries');
-    const newDict = path.join(newDir, 'dictionaries');
-    if (fs.existsSync(oldDict) && !fs.existsSync(newDict)) {
-      fs.cpSync(oldDict, newDict, { recursive: true });
+    for (const oldDir of legacyDirs) {
+      if (!fs.existsSync(oldDir)) continue;
+      for (const name of ['settings.json', 'recents.json']) {
+        const from = path.join(oldDir, name);
+        const to = path.join(newDir, name);
+        if (fs.existsSync(from) && !fs.existsSync(to)) fs.copyFileSync(from, to);
+      }
+      for (const folder of ['dictionaries', 'recovery-state']) {
+        const oldFolder = path.join(oldDir, folder);
+        const newFolder = path.join(newDir, folder);
+        if (!fs.existsSync(oldFolder)) continue;
+        if (!fs.existsSync(newFolder)) {
+          fs.cpSync(oldFolder, newFolder, { recursive: true });
+        } else {
+          for (const entry of fs.readdirSync(oldFolder)) {
+            const to = path.join(newFolder, entry);
+            if (!fs.existsSync(to)) fs.cpSync(path.join(oldFolder, entry), to, { recursive: true });
+          }
+        }
+      }
     }
   } catch (err) {
     console.error('[migrate-profile]', err && err.message);
@@ -138,6 +151,8 @@ let dictionaryManager = null;
 let forceClose = false;
 let closeTimer = null;
 let namerShowHelp = false;
+let updateState = { info: null, stagingDir: '', busy: false };
+let pendingUpdateNotice = null;
 
 
 try {
@@ -264,7 +279,23 @@ async function openFilesFromPaths(paths) {
     logStartup('open-files-error', err && err.message);
     return;
   }
-  const root = state?.root || dir;
+  let root = state?.root || dir;
+  const indexed = new Set(Object.values(state?.docs || {}).map((doc) => doc.path));
+  const needsRescan = files.some((file) => {
+    if (path.extname(file).toLowerCase() === '.docx') return false;
+    const rel = path.relative(root, file);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+    return !indexed.has(rel.split(path.sep).join('/'));
+  });
+  if (needsRescan && manager?.current && manager.current.type === 'normal' && !manager.current.readOnly) {
+    try {
+      state = await manager.rescanCurrent();
+      root = state?.root || root;
+      logStartup('open-files-rescan', `count=${files.length}`);
+    } catch (err) {
+      logStartup('open-files-rescan-error', err && err.message);
+    }
+  }
   const relative = [];
   let importedCount = 0;
   for (const file of files) {
@@ -304,6 +335,24 @@ async function openFilesFromPaths(paths) {
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+
+async function autoCheckUpdates() {
+  if (!app.isPackaged) return;
+  try {
+    const settings = await settingsStore.load();
+    if (settings?.updates?.autoCheck === false) return;
+    const result = await updater.check({ currentVersion: app.getVersion(), fetchImpl: net.fetch });
+    if (!result.ok || !result.available || !result.asset) return;
+    updateState.info = result;
+    const notice = { version: result.latestVersion, pageUrl: result.pageUrl };
+    if (rendererReady) send('update:available', notice);
+    else pendingUpdateNotice = notice;
+    logStartup('update-available', result.latestVersion);
+  } catch (err) {
+    logStartup('update-check-error', err && err.message);
+  }
 }
 
 
@@ -507,6 +556,10 @@ function createWindow(theme = 'ink') {
     if (!win || win.isDestroyed()) return;
     rendererReady = true;
     revealMainWindow('did-finish-load');
+    if (pendingUpdateNotice) {
+      send('update:available', pendingUpdateNotice);
+      pendingUpdateNotice = null;
+    }
     if (pendingLaunchFiles.length) {
       const files = pendingLaunchFiles;
       pendingLaunchFiles = [];
@@ -606,7 +659,7 @@ function buildMenu() {
         { label: tr('恢复中心…'), click: command('open-recovery') },
         { label: tr('关闭工作区'), click: command('close-workspace') },
         { type: 'separator' },
-        { role: 'quit', label: tr('退出墨刻') },
+        { role: 'quit', label: tr('退出墨Co') },
       ],
     },
     {
@@ -839,6 +892,10 @@ app.whenReady().then(async () => {
   fileAssociations
     .apply(initialSettings, { app })
     .catch((err) => logStartup('associations-error', err && err.message));
+  desktopShortcut
+    .ensure(app)
+    .then((result) => logStartup('desktop-shortcut', JSON.stringify(result)))
+    .catch((err) => logStartup('desktop-shortcut-error', err && err.message));
   ipcMain.on('i18n:initial-locale', (event) => {
     event.returnValue = win && event.sender === win.webContents ? i18n.getLocale() : 'zh-CN';
   });
@@ -891,6 +948,7 @@ app.whenReady().then(async () => {
     }
   });
   createWindow(initialSettings.theme);
+  setTimeout(() => autoCheckUpdates().catch(() => {}), 3000);
   buildMenu();
   applyVaultPrivacy();
 
@@ -910,7 +968,7 @@ app.whenReady().then(async () => {
   logStartup('startup-error', err && (err.stack || err.message || err));
   try {
     dialog.showErrorBox(
-      tr('墨刻启动失败'),
+      tr('墨Co启动失败'),
       i18n.t('启动时发生错误：{0}\n\n诊断日志：{1}', [
         err && err.message ? err.message : String(err),
         path.join(app.getPath('userData'), 'startup.log'),
@@ -1070,6 +1128,69 @@ wrap('workspace:open-dialog', async () => {
 wrap('workspace:open-path', async (workspacePath) => manager.open(workspacePath));
 wrap('workspace:current', async () => manager.getState());
 wrap('workspace:rescan', async () => manager.rescanCurrent());
+
+wrap('update:check', async () => {
+  const result = await updater.check({ currentVersion: app.getVersion(), fetchImpl: net.fetch });
+  if (result.ok && result.available && result.asset) updateState.info = result;
+  return result;
+});
+
+wrap('update:download', async () => {
+  if (!app.isPackaged) return { ok: false, error: 'dev-mode' };
+  if (updateState.busy) return { ok: false, error: 'busy' };
+  updateState.busy = true;
+  try {
+    let info = updateState.info;
+    if (!info || !info.asset) {
+      const result = await updater.check({ currentVersion: app.getVersion(), fetchImpl: net.fetch });
+      if (!result.ok) return { ok: false, error: result.error };
+      if (!result.available) return { ok: true, upToDate: true };
+      if (!result.asset) return { ok: false, error: 'no-asset' };
+      updateState.info = info = result;
+    }
+    const destDir = path.join(app.getPath('userData'), 'updates', info.latestVersion);
+    await fsp.rm(destDir, { recursive: true, force: true });
+    const downloaded = await updater.download({
+      asset: info.asset,
+      destDir,
+      fetchImpl: net.fetch,
+      onProgress: (progress) => send('update:progress', progress),
+    });
+    send('update:progress', { phase: 'extract', received: 1, total: 1 });
+    const extractDir = path.join(destDir, 'extracted');
+    await updater.extract({ zipPath: downloaded.file, destDir: extractDir });
+    updateState.stagingDir = extractDir;
+    send('update:progress', { phase: 'ready', received: 1, total: 1 });
+    logStartup('update-downloaded', `${info.latestVersion} sha256=${downloaded.sha256}`);
+    return { ok: true, ready: true, version: info.latestVersion };
+  } catch (err) {
+    logStartup('update-download-error', err && err.message);
+    return { ok: false, error: (err && err.message) || String(err) };
+  } finally {
+    updateState.busy = false;
+  }
+});
+
+wrap('update:install', async () => {
+  if (!app.isPackaged) return { ok: false, error: 'dev-mode' };
+  if (!updateState.stagingDir) return { ok: false, error: 'not-downloaded' };
+  try {
+    const spawned = await updater.install({ app, stagingDir: updateState.stagingDir });
+    logStartup('update-install', spawned.logFile);
+    setTimeout(() => {
+      try {
+        if (win && !win.isDestroyed()) win.close();
+        else app.quit();
+      } catch (_) {
+        app.quit();
+      }
+    }, 400);
+    return { ok: true, restarting: true };
+  } catch (err) {
+    logStartup('update-install-error', err && err.message);
+    return { ok: false, error: (err && err.message) || String(err) };
+  }
+});
 wrap('workspace:unlock', async (password) => {
   try {
     return await manager.unlock(password);
@@ -1493,7 +1614,7 @@ wrap('bundle:export-doc', async (docId) => {
   const result = await dialog.showSaveDialog(win, {
     title: tr('导出文档资料包'),
     defaultPath: `${doc.title || 'document'}.mocoword`,
-    filters: [{ name: 'MocoWord', extensions: ['mocoword'] }],
+    filters: [{ name: 'MoCoWord', extensions: ['mocoword'] }],
   });
   if (result.canceled || !result.filePath) return { canceled: true };
   return current.exportDocumentBundle(docId, result.filePath);
@@ -1505,7 +1626,7 @@ wrap('bundle:import', async (payload = {}) => {
     const picked = await dialog.showOpenDialog(win, {
       title: tr('打开文档资料包'),
       properties: ['openFile'],
-      filters: [{ name: 'MocoWord', extensions: ['mocoword'] }],
+      filters: [{ name: 'MoCoWord', extensions: ['mocoword'] }],
     });
     if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
     filePath = picked.filePaths[0];
@@ -1521,7 +1642,7 @@ wrap('bundle:import', async (payload = {}) => {
       properties: ['openDirectory', 'createDirectory'],
     });
     if (dir.canceled || !dir.filePaths[0]) return { canceled: true };
-    const title = path.basename(filePath).replace(/\.mocoword$/i, '') || 'MocoWord';
+    const title = path.basename(filePath).replace(/\.mocoword$/i, '') || 'MoCoWord';
     const workspace = await createProject({
       mode: 'normal',
       parentPath: dir.filePaths[0],
@@ -1532,6 +1653,8 @@ wrap('bundle:import', async (payload = {}) => {
   const current = manager.require();
   const imported = await current.importDocumentBundle(filePath, {
     parent: payload.parent === undefined ? null : payload.parent,
+    merge: payload.merge === true,
+    mergeSuffix: tr('-moco导入'),
   });
   return { ...imported, workspace: current.getPublicState() };
 });

@@ -12,20 +12,23 @@ const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const readJson = (rel) => JSON.parse(read(rel));
 const HAN = /[\u3400-\u9fff]/;
-const NON_CJK = ['en', 'fr', 'de', 'es', 'pt', 'ru', 'it'];
+const NON_CJK = ['en', 'fr', 'de', 'es', 'pt', 'ru', 'it', 'hi', 'sw'];
 
 console.log('--- i18n registry / brand ---');
+const registry = readJson('locales/languages.json');
 const codes = i18n.LOCALE_CODES;
-assert.strictEqual(codes.length, 11, '11 locales registered');
-for (const code of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'it']) {
+assert.strictEqual(codes.length, registry.length, 'every language in the registry is registered');
+for (const item of registry) {
+  const code = item.code;
   assert(codes.includes(code), `locale registered: ${code}`);
   const meta = i18n.getLocaleMeta(code);
   assert(meta.nativeName && meta.productName, `locale metadata: ${code}`);
-  assert.strictEqual(meta.productName, code === 'zh-CN' || code === 'zh-TW' ? '墨刻' : 'MoCoWord');
+  assert.strictEqual(meta.productName, code === 'zh-CN' ? '墨Co' : code === 'zh-TW' ? '墨Co' : 'MoCoWord');
 }
+assert(codes.includes('hi') && codes.includes('sw'), 'Hindi and Swahili registered');
 assert.strictEqual(pkg.name, 'como-studio');
-assert.strictEqual(pkg.productName, '墨刻');
-assert.strictEqual(pkg.version, '0.6.0');
+assert.strictEqual(pkg.productName, 'MoCoWord');
+assert.strictEqual(pkg.version, '0.7.1');
 
 console.log('--- catalogs completeness / overrides ---');
 const source = readJson('locales/source-strings.json');
@@ -48,16 +51,16 @@ for (const code of codes) {
       }
       assert(!HAN.test(value), `${code} translation has no Chinese leftovers: ${key} => ${value}`);
     }
-    assert.strictEqual(dict['墨刻'], 'MoCoWord', `${code}: brand 墨刻 => MoCoWord`);
+    assert.strictEqual(dict['MoCoWord'], 'MoCoWord', `${code}: brand MoCoWord => MoCoWord`);
     assert.strictEqual(dict['墨'], '墨', `${code}: seal glyph`);
   }
 }
 const zhTW = readJson('locales/zh-TW.json');
 assert.strictEqual(zhTW['保险箱'], '保險箱');
-assert.strictEqual(zhTW['墨刻'], '墨刻');
+assert.strictEqual(zhTW['MoCoWord'], 'MoCoWord');
 assert.strictEqual(zhTW['分卷'], '分卷');
 assert.strictEqual(zhTW['便签'], '便箋');
-assert.strictEqual(zhTW['关于墨刻'], '關於墨刻');
+assert.strictEqual(zhTW['关于墨Co'], '關於墨Co');
 const ja = readJson('locales/ja.json');
 assert.strictEqual(ja['保险箱'], '保管庫');
 assert.strictEqual(ja['灵感便签'], 'メモ');
@@ -80,8 +83,8 @@ assert.strictEqual(en['恢复中心'], 'Recovery');
 assert.strictEqual(en['灵感便签'], 'Notes');
 assert.strictEqual(en['分卷'], 'Volume');
 assert.strictEqual(en['界面语言'], 'Language');
-assert.strictEqual(en['墨刻近义词'], 'MoCoWord Thesaurus');
-assert.strictEqual(en['墨刻近义词 · cocovs 制作'], 'MoCoWord Thesaurus · by cocovs');
+assert.strictEqual(en['墨Co近义词词典'], 'MoCoWord Thesaurus');
+assert.strictEqual(en['墨Co近义词词典 · cocovs 制作'], 'MoCoWord Thesaurus · by cocovs');
 assert.strictEqual(en['正在加密保存 {0}/{1}…'], 'Encrypting & saving {0}/{1}…');
 const ko = readJson('locales/ko.json');
 assert.strictEqual(ko['保险箱'], '보관함');
@@ -102,6 +105,8 @@ assert.strictEqual(i18n.normalizeLocale('zh_HK'), 'zh-TW');
 assert.strictEqual(i18n.normalizeLocale('en-US'), 'en');
 assert.strictEqual(i18n.normalizeLocale('pt-BR'), 'pt');
 assert.strictEqual(i18n.normalizeLocale('de-AT'), 'de');
+assert.strictEqual(i18n.normalizeLocale('hi-IN'), 'hi');
+assert.strictEqual(i18n.normalizeLocale('sw-KE'), 'sw');
 assert.strictEqual(i18n.normalizeLocale('xx-YY'), 'zh-CN');
 assert.strictEqual(i18n.localeForSystem('ja-JP'), 'ja');
 assert.strictEqual(i18n.localeForSystem('fr-CA'), 'fr');
@@ -110,7 +115,8 @@ assert.strictEqual(i18n.localeForSystem('zh-TW'), 'zh-TW');
 
 i18n.setLocale('en');
 assert.strictEqual(i18n.t('打开文件夹'), 'Open folder');
-assert.strictEqual(i18n.t('墨刻'), 'MoCoWord');
+assert.strictEqual(i18n.t('MoCoWord'), 'MoCoWord');
+assert.strictEqual(i18n.t('墨Co v{0}', ['1.2.3']), 'MoCoWord v1.2.3');
 assert.strictEqual(i18n.t('第 9 章'), 'Chapter 9');
 assert.strictEqual(i18n.t('今日 14 / 2000'), 'Today 14 / 2000');
 assert.strictEqual(i18n.t('已导入 3 篇到保险箱（已加密）'), 'Imported 3 item(s) into the vault (encrypted)');
@@ -129,18 +135,18 @@ assert(html.includes('<svg><title>保存</title></svg>'), 'svg untouched');
 
 i18n.setLocale('ja');
 assert.strictEqual(i18n.t('保险箱'), '保管庫');
-assert.strictEqual(i18n.t('墨刻'), 'MoCoWord');
+assert.strictEqual(i18n.t('MoCoWord'), 'MoCoWord');
 i18n.setLocale('de');
 assert.strictEqual(i18n.t('新建章节'), 'Neues Kapitel');
-assert.strictEqual(i18n.t('墨刻'), 'MoCoWord');
+assert.strictEqual(i18n.t('MoCoWord'), 'MoCoWord');
 i18n.setLocale('zh-TW');
 assert.strictEqual(i18n.t('打开文件夹'), '打開資料夾');
-assert.strictEqual(i18n.t('墨刻'), '墨刻');
+assert.strictEqual(i18n.t('MoCoWord'), 'MoCoWord');
 i18n.setLocale('zh-CN');
 assert.strictEqual(i18n.t('打开文件夹'), '打开文件夹');
-assert.strictEqual(i18n.t('墨刻'), '墨刻');
+assert.strictEqual(i18n.t('MoCoWord'), 'MoCoWord');
 assert.strictEqual(i18n.t('启动时发生错误：{0}\n\n诊断日志：{1}', ['错误', '日志']), '启动时发生错误：错误\n\n诊断日志：日志');
-assert.strictEqual(i18n.getMeta().brand, '墨刻');
+assert.strictEqual(i18n.getMeta().brand, '墨Co');
 
 console.log('--- settings defaults ---');
 assert.strictEqual(normalizeSettings({}).language, 'zh-CN');
@@ -151,7 +157,7 @@ assert.strictEqual(normalizeSettings({ language: 'fr', theme: 'paper' }).theme, 
 
 console.log('--- brand / pages / editor ---');
 const indexHtml = read('src/index.html');
-assert(indexHtml.includes('<title>墨刻</title>'));
+assert(indexHtml.includes('<title>MoCoWord</title>'));
 assert(indexHtml.includes('id="set-language"'));
 assert(indexHtml.includes('id="welcome-language"'));
 assert(indexHtml.includes('MOCOWORD'));
@@ -160,14 +166,14 @@ for (const rel of ['src/renderer.js', 'src/splash.html', 'main/export.js', 'main
   assert(!read(rel).includes('墨境'), `no old brand left in ${rel}`);
 }
 const mainJs = read('main.js');
-assert(mainJs.includes("app.setName('墨刻')"));
-assert(mainJs.includes("path.join(appData, '墨境')"), 'legacy profile migration path present');
-assert(mainJs.includes("path.join(appData, '墨刻')"), 'new profile path present');
+assert(mainJs.includes("app.setName('MoCoWord')"));
+assert(mainJs.includes("['墨刻', '墨境']"), 'legacy profile migration paths present');
+assert(mainJs.includes("path.join(appData, 'MoCoWord')"), 'new profile path present');
 assert(mainJs.includes('migrateLegacyProfile'));
 assert(mainJs.includes('i18n:initial-locale'));
 const splash = read('src/splash.html');
 for (const code of codes) assert(splash.includes(`'${code}'`) || splash.includes(`${code}:`), `splash locale label: ${code}`);
-assert(splash.includes('MoCoWord') && splash.includes('墨刻'));
+assert(splash.includes('MoCoWord') && !splash.includes('墨刻'));
 const editorSrc = read('src/editor/index.js');
 assert(editorSrc.includes('function phraseBook()'));
 assert(editorSrc.includes('window.InkEditorI18n'));
@@ -186,7 +192,7 @@ for (const rel of ['locales/overrides-en.json', 'locales/overrides-manual.json',
 }
 const overridesEn = readJson('locales/overrides-en.json');
 assert.strictEqual(overridesEn['墨'], '墨');
-assert.strictEqual(overridesEn['墨刻'], 'MoCoWord');
+assert.strictEqual(overridesEn['MoCoWord'], 'MoCoWord');
 assert.strictEqual(overridesEn['打开文件夹'], 'Open folder');
 
 console.log('ALL I18N TESTS PASSED');

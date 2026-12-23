@@ -1,0 +1,15 @@
+[
+  { "code": "zh-CN", "nativeName": "简体中文", "englishName": "Simplified Chinese", "dir": "ltr", "brand": "墨Co", "productName": "墨Co" },
+  { "code": "zh-TW", "nativeName": "繁體中文", "englishName": "Traditional Chinese", "dir": "ltr", "brand": "墨Co", "productName": "墨Co" },
+  { "code": "en", "nativeName": "English", "englishName": "English", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "ja", "nativeName": "日本語", "englishName": "Japanese", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "ko", "nativeName": "한국어", "englishName": "Korean", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "fr", "nativeName": "Français", "englishName": "French", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "de", "nativeName": "Deutsch", "englishName": "German", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "es", "nativeName": "Español", "englishName": "Spanish", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "pt", "nativeName": "Português", "englishName": "Portuguese", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "ru", "nativeName": "Русский", "englishName": "Russian", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "it", "nativeName": "Italiano", "englishName": "Italian", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "hi", "nativeName": "हिन्दी", "englishName": "Hindi", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" },
+  { "code": "sw", "nativeName": "Kiswahili", "englishName": "Swahili", "dir": "ltr", "brand": "MoCoWord", "productName": "MoCoWord" }
+]

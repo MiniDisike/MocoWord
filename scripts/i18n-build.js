@@ -9,18 +9,11 @@ const { execFileSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 process.chdir(ROOT);
 
-const TARGETS = [
-  { code: 'zh-TW', tl: 'zh-TW' },
-  { code: 'en', tl: 'en' },
-  { code: 'ja', tl: 'ja' },
-  { code: 'ko', tl: 'ko' },
-  { code: 'fr', tl: 'fr' },
-  { code: 'de', tl: 'de' },
-  { code: 'es', tl: 'es' },
-  { code: 'pt', tl: 'pt' },
-  { code: 'ru', tl: 'ru' },
-  { code: 'it', tl: 'it' },
-];
+const LANGUAGES = JSON.parse(fs.readFileSync(path.join('locales', 'languages.json'), 'utf8'));
+const TARGETS = LANGUAGES.filter((item) => item.code !== 'zh-CN').map((item) => ({
+  code: item.code,
+  tl: item.translateCode || item.code,
+}));
 const CACHE_FILE = path.join('locales', '_mt-cache.json');
 const OVERRIDES_FILE = path.join('locales', 'overrides.json');
 const SOURCE_FILE = path.join('locales', 'source-strings.json');
@@ -43,12 +36,12 @@ function protect(text) {
   s = s.replace(/COMO STUDIO/g, '[[B2]]');
   s = s.replace(/MoCoWord/g, '[[B0]]');
   s = s.replace(/CoMo/g, '[[B0]]');
-  s = s.replace(/墨刻/g, '[[B1]]');
+  s = s.replace(/MoCoWord/g, '[[B1]]');
   return s;
 }
 
 function restore(text, code) {
-  const brand = code === 'zh-TW' ? '墨刻' : 'MoCoWord';
+  const brand = code === 'zh-TW' ? 'MoCoWord' : 'MoCoWord';
   return String(text)
     .replace(/\[\[\s*P\s*(\d+)\s*\]\]/gi, (_m, n) => `{${n}}`)
     .replace(/\[\[\s*B\s*2\s*\]\]/gi, 'MoCoWord')
@@ -132,7 +125,7 @@ function isValidResult(key, raw, code) {
   for (const idx of needed) {
     if (!rawHasPlaceholder(raw, idx)) return false;
   }
-  if (key.includes('墨刻') && key !== '墨刻' && !rawHasBrand(raw)) return false;
+  if (key.includes('MoCoWord') && key !== 'MoCoWord' && !rawHasBrand(raw)) return false;
   
   
   if (code !== 'ja' && code !== 'zh-TW') {
@@ -169,8 +162,8 @@ async function translateLanguage(target, keys, cache, overrides) {
       const key = batchKeys[j];
       let raw = raws[j] || '';
       
-      if (key === '墨刻') {
-        langCache[key] = code === 'zh-TW' ? '墨刻' : 'CoMo';
+      if (key === 'MoCoWord') {
+        langCache[key] = code === 'zh-TW' ? 'MoCoWord' : 'CoMo';
         done += 1;
         continue;
       }
@@ -214,6 +207,18 @@ function buildBundle(locales) {
 }
 
 async function main() {
+  const bundleOnly = process.argv.includes('--bundle-only');
+  if (bundleOnly) {
+    const existing = {};
+    for (const item of LANGUAGES) {
+      if (item.code === 'zh-CN') continue;
+      existing[item.code] = loadJson(path.join('locales', `${item.code}.json`), {});
+    }
+    const js = `window.__COMO_LOCALES_META__ = ${JSON.stringify(LANGUAGES)};\nwindow.__COMO_LOCALES__ = ${JSON.stringify(existing)};\n`;
+    fs.writeFileSync(path.join('locales', 'locales.js'), js, 'utf8');
+    console.log('rebuilt locales.js from existing catalogs:', Object.keys(existing).length, 'languages');
+    return;
+  }
   if (!process.argv.includes('--no-extract')) {
     execFileSync(process.execPath, [path.join('scripts', 'i18n-extract.js')], { stdio: 'inherit' });
   }
@@ -266,7 +271,7 @@ async function main() {
         continue;
       }
     }
-    const dict = {};
+    const dict = { ...loadJson(path.join('locales', `${code}.json`), {}) };
     const codeCache = cache[code] || {};
     const codeOverrides = overrides[code] || {};
     for (const key of keys) {
@@ -285,7 +290,7 @@ async function main() {
     fs.writeFileSync(path.join('locales', `${code}.json`), JSON.stringify(dict), 'utf8');
   }
   const bundle = buildBundle(locales);
-  const js = `window.__COMO_LOCALES__ = ${JSON.stringify(bundle)};\n`;
+  const js = `window.__COMO_LOCALES_META__ = ${JSON.stringify(LANGUAGES)};\nwindow.__COMO_LOCALES__ = ${JSON.stringify(bundle)};\n`;
   fs.writeFileSync(path.join('locales', 'locales.js'), js, 'utf8');
   const report = {
     generatedAt: new Date().toISOString(),

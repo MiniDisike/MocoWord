@@ -4,23 +4,24 @@ const fsp = require('fs').promises;
 const path = require('path');
 const { zipSync, unzipSync, strToU8, strFromU8 } = require('fflate');
 
-const PROJECT_NAME = 'MocoWord';
+const PROJECT_NAME = 'MoCoWord';
 const PROJECT_URL = 'https://github.com/MiniDisike/MocoWord';
 const BUNDLE_FORMAT = 'mocoword-bundle';
 const BUNDLE_VERSION = 1;
-const META_DIR = 'MocoWord';
+const META_DIR = 'MoCoWord';
+const LEGACY_META_DIR = 'MocoWord';
 const README_NAME = 'README.txt';
 
 function buildBundleReadme({ projectName = PROJECT_NAME, projectUrl = PROJECT_URL, mainFile, assetCount = 0 } = {}) {
   const assetsZh = assetCount ? `、${META_DIR}/assets/（${assetCount} 个文件）` : '';
   const assetsEn = assetCount ? `, ${META_DIR}/assets/ (${assetCount} files)` : '';
   return [
-    `${projectName} 文档资料包`,
+    '墨Co 文档资料包',
     '====================',
     '',
-    '本文件包由 MocoWord（墨刻）生成。',
+    '本文件包由 墨Co（MoCoWord）生成。',
     '',
-    '相关资料为主文档的资料集，可至开源项目 MocoWord 下载安装与查阅：',
+    '相关资料为主文档的资料集，可至开源项目 MoCoWord（墨Co）下载安装与查阅：',
     projectUrl,
     '',
     `- 主文档：${mainFile}（只含你自己的文字，不含本软件添加的标记）`,
@@ -31,9 +32,9 @@ function buildBundleReadme({ projectName = PROJECT_NAME, projectUrl = PROJECT_UR
     `${projectName} document bundle`,
     '====================',
     '',
-    'This bundle was created by MocoWord.',
+    'This bundle was created by MoCoWord.',
     '',
-    'The related materials are the document set for the main document. To view or edit them, download and install the open-source project MocoWord:',
+    'The related materials are the document set for the main document. To view or edit them, download and install the open-source project MoCoWord:',
     projectUrl,
     '',
     `- Main document: ${mainFile} (your text only, without markers added by the app)`,
@@ -86,14 +87,19 @@ async function createDocumentBundle({
 async function readDocumentBundle(filePath) {
   const raw = await fsp.readFile(filePath);
   const files = unzipSync(new Uint8Array(raw));
-  const metaRaw = files[`${META_DIR}/metadata.json`];
-  if (!metaRaw) throw new Error('不是有效的 MocoWord 资料包');
+  const metaDir = files[`${META_DIR}/metadata.json`]
+    ? META_DIR
+    : files[`${LEGACY_META_DIR}/metadata.json`]
+      ? LEGACY_META_DIR
+      : '';
+  const metaRaw = metaDir ? files[`${metaDir}/metadata.json`] : null;
+  if (!metaRaw) throw new Error('不是有效的 墨Co 资料包');
   const metadata = JSON.parse(strFromU8(metaRaw));
-  if (metadata.format !== BUNDLE_FORMAT) throw new Error('不是有效的 MocoWord 资料包');
+  if (metadata.format !== BUNDLE_FORMAT) throw new Error('不是有效的 墨Co 资料包');
   const mainFile = String(metadata.mainFile || '');
   const mainContent = files[mainFile] ? strFromU8(files[mainFile]) : '';
   const assets = [];
-  const prefix = `${META_DIR}/assets/`;
+  const prefix = `${metaDir}/assets/`;
   for (const [name, data] of Object.entries(files)) {
     if (!name.startsWith(prefix)) continue;
     assets.push({ name: name.slice(prefix.length), data: Buffer.from(data) });

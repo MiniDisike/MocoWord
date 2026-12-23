@@ -164,7 +164,7 @@ function refreshDomTranslations() {
     const meta = i18n.getMeta();
     document.documentElement.lang = i18n.getLocale();
     document.documentElement.dir = (meta && meta.dir) || 'ltr';
-    document.title = (meta && meta.productName) || '墨刻';
+    document.title = (meta && meta.productName) || 'MoCoWord';
   }
   for (const [node, src] of domTextNodes) {
     if (!node.isConnected) {
@@ -722,6 +722,85 @@ function syncAppearanceControls() {
   }
   const resetMetaBtn = $('#btn-reset-meta-path');
   if (resetMetaBtn) resetMetaBtn.disabled = !state.settings.storage?.metaPath;
+  const autoUpdate = $('#set-auto-update');
+  if (autoUpdate) autoUpdate.checked = state.settings.updates?.autoCheck !== false;
+  setText($('#update-current-version'), state.version || '');
+  setText($('#app-version'), state.version || '');
+}
+
+
+function setUpdateStatus(text, tone) {
+  const node = $('#update-status');
+  if (!node) return;
+  setText(node, text || '');
+  node.classList.toggle('update-available', tone === 'available');
+}
+
+async function checkForUpdates() {
+  const btn = $('#btn-check-update');
+  if (btn) btn.disabled = true;
+  setUpdateStatus('正在检查更新…');
+  try {
+    const result = await bridge.checkForUpdates();
+    if (!result || !result.ok) {
+      setUpdateStatus(`检查失败：${result?.message || result?.error || '网络不可用'}`);
+      return;
+    }
+    if (!result.available) {
+      setUpdateStatus(`已是最新版本（v${result.currentVersion}）`);
+      const install = $('#btn-install-update');
+      if (install && install.dataset.mode !== 'install') install.hidden = true;
+      return;
+    }
+    setUpdateStatus(`发现新版本 v${result.latestVersion}`, 'available');
+    const install = $('#btn-install-update');
+    if (install) {
+      install.hidden = false;
+      install.disabled = false;
+      install.dataset.mode = 'download';
+      setText(install, '下载并安装');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function downloadUpdate() {
+  const btn = $('#btn-install-update');
+  if (btn) btn.disabled = true;
+  setUpdateStatus('正在下载更新…');
+  try {
+    const result = await bridge.downloadUpdate();
+    if (!result || !result.ok) {
+      setUpdateStatus(`更新失败：${result?.message || result?.error || '未知错误'}`);
+      if (btn) btn.disabled = false;
+      return;
+    }
+    if (result.upToDate) {
+      setUpdateStatus('已是最新版本');
+      return;
+    }
+    setUpdateStatus(`v${result.version} 已下载，重启后完成更新`);
+    if (btn) {
+      btn.dataset.mode = 'install';
+      btn.disabled = false;
+      setText(btn, '重启并更新');
+    }
+  } catch (err) {
+    setUpdateStatus(`更新失败：${err?.message || err}`);
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function installUpdate() {
+  const ok = await confirmModal({
+    title: '重启并更新？',
+    message: 'MoCoWord会关闭并自动重启完成更新，未保存的内容会先保存。',
+    confirmText: '重启并更新',
+  });
+  if (!ok) return;
+  const result = await bridge.installUpdate();
+  if (!result || !result.ok) setUpdateStatus(`更新失败：${result?.message || result?.error || '未知错误'}`);
 }
 
 async function loadThesaurusPacks() {
@@ -741,7 +820,7 @@ function renderThesaurusPacks() {
   if (!packs.some((pack) => pack.id === state.activeZhPack)) {
     packs.unshift({
       id: 'cemo-zh',
-      name: '墨刻近义词',
+      name: '墨Co近义词词典',
       builtin: true,
       author: 'cocovs',
       version: '2.1',
@@ -755,7 +834,7 @@ function renderThesaurusPacks() {
       derivedNearCount: 33240,
       supplementedEntryCount: 2203,
       supplementedCloseCount: 9007,
-      license: '墨刻近义词由 cocovs 制作',
+      license: '墨Co近义词词典由 cocovs 制作',
     });
   }
   setHTML(select, '');
@@ -775,7 +854,7 @@ function renderThesaurusPacks() {
       setText(info, '');
     } else {
       const parts = [
-        tr(active.name || '墨刻近义词'),
+        tr(active.name || '墨Co近义词词典'),
         `v${active.version || '1.0'}`,
       ];
       if (active.author) parts.push(tr(`${active.author} 制作`));
@@ -825,7 +904,7 @@ function syncLanguageControls() {
 function updateWelcomeFoot() {
   const foot = $('#welcome-foot');
   if (!foot || !i18n) return;
-  setText(foot, `墨刻 v${state.version || ''} · 本地优先 · 你的文字只属于你`);
+  setText(foot, trFormat('墨Co v{0} · 本地优先 · 你的文字只属于你', [state.version || '']));
 }
 
 async function applyLanguage(code, { persist = true } = {}) {
@@ -1226,8 +1305,8 @@ function renderThesaurus() {
     : result.lexicon?.name
       ? `${result.lexicon.name} · ${result.lexicon.author || 'cocovs'} 制作`
       : result.language === 'en'
-        ? 'WordNet 3.0 · 墨刻近义词'
-        : '墨刻近义词 · cocovs 制作';
+        ? 'WordNet 3.0 · 墨Co近义词词典'
+        : '墨Co近义词词典 · cocovs 制作';
   const closeCount = items.filter((item) => item.tier !== 'near').length;
   const nearCount = items.filter((item) => item.tier === 'near').length;
   let summary = `${items.length} 条建议 · ${result.elapsed ?? 0} ms${result.cached ? ' · 缓存' : ''}`;
@@ -1279,7 +1358,7 @@ function renderThesaurus() {
     const emptyText = result.pack?.name
       ? `当前词库「${result.pack.name}」没有找到“${state.thesaurus.word}”。可以在设置 → 外观里切换词库。`
       : result.language === 'zh'
-        ? '墨刻近义词暂未收录这个词，也没有足够可靠的参考词。可以试试更短的常用词，或换一种说法再查。'
+        ? '墨Co近义词词典暂未收录这个词，也没有足够可靠的参考词。可以试试更短的常用词，或换一种说法再查。'
         : 'WordNet 里没有找到同义词。试试词根形式，比如把 running 换成 run。';
     list.appendChild(h('div', { class: 'thesaurus-empty' }, emptyText));
   }
@@ -1402,7 +1481,7 @@ function renderThesaurus() {
   }
   popover.appendChild(list);
 
-  const footName = result.lexicon?.name || result.pack?.name || '墨刻近义词';
+  const footName = result.lexicon?.name || result.pack?.name || '墨Co近义词词典';
   const foot = h(
     'div',
     { class: 'thesaurus-foot' },
@@ -2651,6 +2730,7 @@ function handleOpenFilesRequest(payload) {
     String(workspace.root).toLowerCase() === String(state.workspace.root).toLowerCase() &&
     !state.vaultLocked;
   if (sameWorkspace) {
+    syncWorkspaceData(workspace);
     openFilesInWorkspace(files);
     if (note) toast(note, { type: 'success', duration: 3200 });
     return;
@@ -3577,7 +3657,18 @@ async function exportActiveDocBundle() {
 }
 
 async function importDocBundle() {
-  const result = await bridge.importDocBundle({});
+  let merge = false;
+  if (state.workspace) {
+    merge = await confirmModal({
+      title: tr('导入资料包'),
+      message: tr(
+        '如果工作区里已有同名文档，要合并到原文档吗？合并会追加正文、保留批注，并把重名的图片改名为“原名 -moco导入”，更多重名再加编号。选择“新建副本”则不改动原文档。'
+      ),
+      confirmText: tr('合并'),
+      cancelText: tr('新建副本'),
+    });
+  }
+  const result = await bridge.importDocBundle({ merge });
   if (!result || result.canceled) return;
   if (result.error) {
     toast(result.message || '导入资料包失败', { type: 'error' });
@@ -3596,6 +3687,8 @@ async function importDocBundle() {
     });
   } else if (assetFailed) {
     toast(trFormat('资料包已导入，但有 {0} 张图片未能恢复。', [assetFailed.count]), { type: 'info', duration: 6000 });
+  } else if (result.merged) {
+    toast(trFormat('资料包已合并到：{0}', [result.doc?.title || '']), { type: 'success', duration: 3600 });
   } else {
     toast('资料包已导入', { type: 'success', duration: 2600 });
   }
@@ -4314,7 +4407,7 @@ function showExternalConflictModal({ tab, external, deleted }) {
         'p',
         { style: 'margin:0 0 8px;line-height:1.8' },
         deleted
-          ? `磁盘上的「${tab.title}」已经被外部删除。当前编辑区里的内容还在，墨刻不会静默丢弃任何一份。`
+          ? `磁盘上的「${tab.title}」已经被外部删除。当前编辑区里的内容还在，MoCoWord不会静默丢弃任何一份。`
           : `磁盘上的「${tab.title}」已被外部修改。${tab.dirty ? '你有未保存的修改。' : '当前标签没有未保存修改。'}`
       ),
       summary
@@ -4568,13 +4661,30 @@ async function processExternalQueue() {
   }
 }
 
+let externalRescanTimer = null;
+
+function scheduleExternalRescan() {
+  clearTimeout(externalRescanTimer);
+  externalRescanTimer = setTimeout(async () => {
+    externalRescanTimer = null;
+    if (!state.workspace || state.readOnly) return;
+    try {
+      const data = await bridge.rescanWorkspace();
+      if (data && !data.error) syncWorkspaceData(data);
+    } catch (_) {
+      
+    }
+  }, 500);
+}
+
 function handleExternalChange(payload = {}) {
   if (!state.workspace || state.readOnly) return;
+  if (payload.needsRescan) scheduleExternalRescan();
   if (payload.manifestChanged) {
     const now = Date.now();
     if (now - state.external.manifestNotifiedAt > 2500) {
       state.external.manifestNotifiedAt = now;
-      toast('工作区清单 project.json 被外部修改。墨刻没有自动写回；建议确认后重新打开工作区刷新。', {
+      toast('工作区清单 project.json 被外部修改。墨Co没有自动写回；建议确认后重新打开工作区刷新。', {
         type: 'info',
         duration: 8000,
         actionLabel: '重新载入工作区',
@@ -6383,7 +6493,13 @@ function renderReaderToc() {
       h('span', { class: 'reader-toc-num' }, String(index + 1).padStart(3, '0')),
       h('span', null, doc.title)
     );
-    item.addEventListener('click', () => openReader(doc.id));
+    const closeTocIfNarrow = () => {
+      if (window.matchMedia('(max-width: 900px)').matches) setReaderTocOpen(false);
+    };
+    item.addEventListener('click', () => {
+      openReader(doc.id);
+      closeTocIfNarrow();
+    });
     list.appendChild(item);
     if (doc.id !== state.reader.docId) return;
     for (const heading of matchedHeadings) {
@@ -6392,7 +6508,10 @@ function renderReaderToc() {
         { class: `reader-toc-sub level-${heading.level}`, type: 'button' },
         heading.text
       );
-      sub.addEventListener('click', () => scrollReaderTo(heading.id));
+      sub.addEventListener('click', () => {
+        scrollReaderTo(heading.id);
+        closeTocIfNarrow();
+      });
       list.appendChild(sub);
     }
   });
@@ -6848,6 +6967,39 @@ async function init() {
     }
   });
   bridge.onExternalChange(handleExternalChange);
+  bridge.onUpdateProgress?.((payload) => {
+    if (!payload) return;
+    if (payload.phase === 'download') {
+      const total = Number(payload.total) || 0;
+      const received = Number(payload.received) || 0;
+      const mb = (value) => (value / 1048576).toFixed(1);
+      if (total) {
+        const pct = Math.min(100, Math.floor((received / total) * 100));
+        setUpdateStatus(`正在下载更新… ${pct}%（${mb(received)} / ${mb(total)} MB）`);
+      } else {
+        setUpdateStatus(`正在下载更新… ${mb(received)} MB`);
+      }
+    } else if (payload.phase === 'extract') {
+      setUpdateStatus('下载完成，正在解压…');
+    }
+  });
+  bridge.onUpdateAvailable?.((payload) => {
+    const version = payload?.version || '';
+    if (!version) return;
+    setUpdateStatus(`发现新版本 v${version}`, 'available');
+    const install = $('#btn-install-update');
+    if (install) {
+      install.hidden = false;
+      install.dataset.mode = 'download';
+      setText(install, '下载并安装');
+    }
+    toast(`发现新版本 v${version}`, {
+      type: 'info',
+      duration: 6000,
+      actionLabel: '查看更新',
+      onAction: () => showInspector('appearance'),
+    });
+  });
   bridge.onFlushRequest(handleFlushRequest);
   if (typeof bridge.onFlushBeforeLockRequest === 'function') {
     bridge.onFlushBeforeLockRequest(handleFlushBeforeLockRequest);
@@ -9946,22 +10098,22 @@ function openAboutModal() {
   const body = h('div', null);
   setHTML(body, `
     <div style="display:flex;gap:14px;align-items:center;margin-bottom:14px">
-      <span class="brand-wordmark about-wordmark no-i18n" title="MocoWord">MOCOWORD</span>
+      <span class="brand-wordmark about-wordmark no-i18n" title="MoCoWord">MOCOWORD</span>
       <div><h2 id="about-brand-title" style="margin:0;font-family:var(--serif-font);font-weight:500;font-size:20px"></h2>
       <p style="margin:4px 0 0;color:var(--text-3);font-size:10.5px">本地优先的文档资料工作台</p></div>
     </div>
     <div class="security-note" style="border-top:0;padding-top:0">
       <p><strong>核心能力</strong> 可配置符号高亮、右侧资料库、右键存档术语、全局术语词典、灵感便签、稳定 docId、命名版本、加密目录保险箱、全工作区检索、文本整理、章节拖拽、回收站、崩溃恢复、图片与 EPUB/PDF/DOCX/HTML 导出、备份恢复。</p>
       <p><strong>安全边界</strong> 普通文件夹无法阻止其它程序读取；只有加密保险箱提供静态加密。已解锁时的截屏、键盘记录器、管理员级恶意软件无法完全防御。密码丢失时仅能依靠创建时可选设置的本机安全问题/延迟/等待找回；未设置或找回不可用（包括保险箱被复制到其它电脑/账户）时无法恢复。纯本地软件无法防御同账户恶意程序或调试器。</p>
-      <p><strong>墨刻词库</strong> （cocovs 制作）把会被敲进正文的词都收成词条，存在独立的词库卷宗里，编译成数据库后离线查询。汉语卷现有 14,861 条：2,667 条已写用法，3,355 条已补贴切近义，8,839 条已录关系、用法提示还在按实际用法补。相近词以暖色标示，并标注古语、方言、书面、口语、敬辞、谦辞等语体。</p>
+      <p><strong>墨Co词库</strong> （cocovs 制作）把会被敲进正文的词都收成词条，存在独立的词库卷宗里，编译成数据库后离线查询。汉语卷现有 14,861 条：2,667 条已写用法，3,355 条已补贴切近义，8,839 条已录关系、用法提示还在按实际用法补。相近词以暖色标示，并标注古语、方言、书面、口语、敬辞、谦辞等语体。</p>
       <p>已写的 2,667 条含 10,644 条贴切近义、13,310 条相近词、3,669 条成语/四字格。粗俗词可以选中并认出，只往中性和文雅说法上引，不会被推荐回去。基础来源：同义词词林（Apache-2.0，仅作未收录词的语境参考）、汉语成语词典（MIT）、jieba 词频（MIT，仅排序）、Princeton WordNet 3.0。</p>
       <p>全部本地离线加载，不上传选中的文字；可在外观设置中选择或导入外部词库。</p>
       <p><strong>后续计划</strong> TXT 拆章与自动排版、阅读模式、版本分支、DOCX 导入、外部资料查阅等。</p>
     </div>`);
-  setText($('#about-brand-title', body), `墨刻 v${state.version || '0.6.0'}`);
+  setText($('#about-brand-title', body), trFormat('墨Co v{0}', [state.version || '']));
   openModal({
-    title: '关于墨刻',
-    subtitle: `文档资料工作台 · v${state.version || '0.6.0'}`,
+    title: tr('关于墨Co'),
+    subtitle: trFormat('文档资料工作台 · v{0}', [state.version || '']),
     body,
     width: 'wide',
     actions: [{ label: '知道了', primary: true, onClick: (api) => api.close() }],
@@ -11205,7 +11357,7 @@ function openCreateWorkspaceModal(initialMode = 'normal', presetParentPath = nul
       h(
         'p',
         null,
-        '墨刻不保存你的密码，也无法从服务器帮你找回。请把密码记在自己信得过的地方。备份是可选建议，不会自动复制文件，也不影响正常保存和解锁；需要时请手动备份。'
+        '墨Co不保存你的密码，也无法从服务器帮你找回。请把密码记在自己信得过的地方。备份是可选建议，不会自动复制文件，也不影响正常保存和解锁；需要时请手动备份。'
       ),
       h(
         'p',
@@ -13674,7 +13826,7 @@ function openTextToolsModal() {
     return;
   }
   if (!textTools) {
-    toast('文本工具模块未加载，请重启墨刻', { type: 'error' });
+    toast('文本工具模块未加载，请重启墨Co', { type: 'error' });
     return;
   }
   const initialSelection = state.editor.getSelection();
@@ -14410,7 +14562,7 @@ function openImageEditor(info = {}) {
             onClick: async () => {
               const ok = await confirmModal({
                 title: '把图片资产也移入回收站？',
-                message: '如果这张图片仍被其它文档引用，墨刻会拒绝删除资产。回收站可恢复。',
+                message: '如果这张图片仍被其它文档引用，墨Co会拒绝删除资产。回收站可恢复。',
                 confirmText: '移除并回收',
                 danger: true,
               });
@@ -14616,6 +14768,7 @@ async function openExportModal(preferredScope = null, options = {}) {
   const toc = h('input', { type: 'checkbox', checked: true });
   const includeResearch = h('input', { type: 'checkbox' });
   const includeNotes = h('input', { type: 'checkbox' });
+  const includeRelatedFiles = h('input', { type: 'checkbox' });
   const splitAnnotations = h('input', { type: 'checkbox', checked: true });
   const annotationRow = h(
     'label',
@@ -14639,7 +14792,13 @@ async function openExportModal(preferredScope = null, options = {}) {
       h('label', { class: 'switch-row' }, h('span', null, '生成目录'), toc),
       annotationRow,
       h('label', { class: 'switch-row' }, h('span', null, '包含与所选章节相关的资料文档（默认否）'), includeResearch),
-      h('label', { class: 'switch-row' }, h('span', null, '包含所选章节的灵感便签（默认否）'), includeNotes)
+      h('label', { class: 'switch-row' }, h('span', null, '包含所选章节的灵感便签（默认否）'), includeNotes),
+      h(
+        'label',
+        { class: 'switch-row' },
+        h('span', null, tr('连文件相关资料一起导出（只复制所选文档引用的图片等资料）')),
+        includeRelatedFiles
+      )
     ),
     annotationHint
   );
@@ -14663,6 +14822,7 @@ async function openExportModal(preferredScope = null, options = {}) {
       volumeId: scope === 'volume' ? currentVolume?.id : undefined,
       includeResearch: includeResearch.checked,
       includeNotes: includeNotes.checked,
+      includeRelatedFiles: includeRelatedFiles.checked,
       splitAnnotations: splitAnnotations.checked,
     };
     if (scope === 'doc') payload.content = tab?.docId === initialDocId ? tab?.content : undefined;
@@ -14702,7 +14862,9 @@ async function openExportModal(preferredScope = null, options = {}) {
       button.dataset.disabled = ok ? '0' : '1';
       button.dataset.disabledReason =
         id === 'md' || id === 'txt'
-          ? '包含图片，无法完整保存为纯文本。请改用 HTML / Word / PDF / EPUB，或使用“文字 + 图片路径清单”。'
+          ? includeRelatedFiles.checked
+            ? tr('导出范围里有缺失或无法解析的图片，无法完整导出相关资料。请先修复。')
+            : tr('包含图片，无法完整保存为纯文本。请改用 HTML / Word / PDF / EPUB，勾选“连文件相关资料一起导出”，或选择“文字 + 图片路径清单”。')
           : '导出范围里有缺失或无法解析的图片，请先修复。';
       button.classList.toggle('disabled', !ok);
       if (!ok && format === id) {
@@ -14722,12 +14884,19 @@ async function openExportModal(preferredScope = null, options = {}) {
           preflight.missing.slice(0, 4).map((item) => `${item.docTitle} 第 ${item.line} 行（${item.src}）`).join('；')
       );
     }
-    if (preflight.hasImages) warnings.push('Markdown / 纯文本无法完整保存图片，已置灰。');
+    if (preflight.hasImages) {
+      warnings.push(
+        includeRelatedFiles.checked
+          ? tr('图片等资料会复制到导出文件旁的 .materials 文件夹；Markdown 正文使用相对路径，TXT 保持纯文字。')
+          : 'Markdown / 纯文本无法完整保存图片，已置灰。'
+      );
+    }
     if (state.workspace.type === 'vault') {
+      const materialsNote = includeRelatedFiles.checked ? '、相关资料文件夹' : '';
       warnings.push(
         preflight.annotationCount > 0 && splitAnnotations.checked
-          ? '保险箱导出会在工作区外生成明文文件（正文、批注文件与图片）。请妥善保管导出产物。'
-          : '保险箱导出会在工作区外生成明文文件（HTML/Word/PDF/EPUB/图片）。请妥善保管导出产物。'
+          ? `保险箱导出会在工作区外生成明文文件（正文、批注文件与图片${materialsNote}）。请妥善保管导出产物。`
+          : `保险箱导出会在工作区外生成明文文件（HTML/Word/PDF/EPUB/图片${materialsNote}）。请妥善保管导出产物。`
       );
     }
     warning.hidden = warnings.length === 0;
@@ -14742,7 +14911,9 @@ async function openExportModal(preferredScope = null, options = {}) {
     setText(formatHint, blockedFormats.length
       ? `当前范围不能使用：${blockedFormats.join(' / ')}。${preflight.hasImages ? '纯文本无法完整保存图片；缺失图片会让需要图片的格式停用。' : '请先修复缺失图片。'}`
       : preflight.hasImages
-        ? '图片会内嵌到 HTML / Word / PDF / EPUB；TXT / Markdown 因不能完整携带图片而停用。'
+        ? includeRelatedFiles.checked
+          ? tr('图片会内嵌到 HTML / Word / PDF / EPUB；Markdown / TXT 会把引用的资料复制到 .materials 文件夹。')
+          : '图片会内嵌到 HTML / Word / PDF / EPUB；TXT / Markdown 因不能完整携带图片而停用。'
         : '整本 / 所选章节会按 manifest 顺序导出。');
     submitButton.disabled = exporting || preflight.chapterCount === 0 || (preflight.missing.length > 0 && !['md', 'txt'].includes(format));
   };
@@ -14773,7 +14944,7 @@ async function openExportModal(preferredScope = null, options = {}) {
     clearTimeout(preflightTimer);
     preflightTimer = setTimeout(runPreflight, 120);
   };
-  for (const input of [includeResearch, includeNotes, toc]) input.addEventListener('change', schedulePreflight);
+  for (const input of [includeResearch, includeNotes, includeRelatedFiles, toc]) input.addEventListener('change', schedulePreflight);
   splitAnnotations.addEventListener('change', () => {
     updateAnnotationExportHint();
     
@@ -14869,8 +15040,11 @@ async function openExportModal(preferredScope = null, options = {}) {
       scheduleSettingsSave();
       api.close();
       setSaveStatus('已保存', 'saved');
-      const exportMessage = result.annotationPath
-        ? `导出完成（两个文件）：正文 ${result.path}；批注 ${result.annotationPath}`
+      const extras = [];
+      if (result.annotationPath) extras.push(`批注 ${result.annotationPath}`);
+      if (result.materialsPath) extras.push(`相关资料 ${result.materialsPath}（${result.materialsCount || 0} 个文件）`);
+      const exportMessage = extras.length
+        ? `导出完成：正文 ${result.path}；${extras.join('；')}`
         : `导出完成：${result.path}`;
       toast(exportMessage, {
         type: 'success',
@@ -16395,6 +16569,18 @@ function bindAppearanceEvents() {
     if (!event.target.checked) hideThesaurus();
     scheduleSettingsSave();
   });
+  $('#set-auto-update')?.addEventListener('change', (event) => {
+    state.settings.updates = { ...(state.settings.updates || {}), autoCheck: event.target.checked };
+    scheduleSettingsSave();
+  });
+  $('#btn-check-update')?.addEventListener('click', () => {
+    checkForUpdates().catch(() => {});
+  });
+  $('#btn-install-update')?.addEventListener('click', () => {
+    const mode = $('#btn-install-update')?.dataset.mode;
+    if (mode === 'install') installUpdate().catch(() => {});
+    else downloadUpdate().catch(() => {});
+  });
   for (const selector of ['#set-language', '#welcome-language']) {
     const select = $(selector);
     if (!select) continue;
@@ -16455,7 +16641,7 @@ function bindAppearanceEvents() {
   $('#btn-remove-pack').addEventListener('click', async () => {
     const active = state.thesaurusPacks.find((pack) => pack.id === state.activeZhPack);
     if (!active || active.builtin || active.id === 'cemo-zh') {
-      toast('内置「墨刻近义词」不可删除', { type: 'info', duration: 2400 });
+      toast('内置「墨Co近义词词典」不可删除', { type: 'info', duration: 2400 });
       return;
     }
     const ok = await confirmModal({

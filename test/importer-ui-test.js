@@ -684,7 +684,7 @@ async function phaseChapterImport(app, data) {
   assert(m.sideWidth > 100 && m.sideWidth <= 170, `restored wide layout: sidebar column (width=${m.sideWidth})`);
 
   
-  const badPath = `C:\\不存在-墨刻导入-${Date.now()}`;
+  const badPath = `C:\\不存在-MoCoWord导入-${Date.now()}`;
   await submitAddress(app, badPath);
   await app.waitFor("!document.querySelector('#imp-path-error').hidden", 5000, 'inline path error');
   const pathError = await app.evaluate("document.querySelector('#imp-path-error').textContent");
@@ -1260,7 +1260,7 @@ async function phaseLockedSafety(app, data) {
 function listResidualApps() {
   return new Promise((resolve) => {
     const script =
-      "Get-CimInstance Win32_Process -Filter \"Name='electron.exe' OR Name='墨刻.exe'\" | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress";
+      "Get-CimInstance Win32_Process -Filter \"Name='electron.exe' OR Name='MoCoWord.exe'\" | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress";
     execFile(
       'powershell',
       ['-NoProfile', '-NonInteractive', '-Command', script],
@@ -1339,7 +1339,7 @@ function listResidualApps() {
     console.error('residual processes found:', residual);
     process.exit(1);
   }
-  console.log('no residual electron/墨刻 processes');
+  console.log('no residual electron/MoCoWord processes');
 })().catch((err) => {
   console.error('IMPORTER UI TESTS FAILED', err);
   process.exit(1);

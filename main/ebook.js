@@ -289,7 +289,7 @@ function coverSvg(title, author) {
   <text x="600" y="480" text-anchor="middle" font-family="serif" font-size="72" fill="#8a6536">墨</text>
   <text x="600" y="760" text-anchor="middle" font-family="serif" font-size="78" fill="#28241f">${safeTitle}</text>
   <text x="600" y="900" text-anchor="middle" font-family="serif" font-size="38" fill="#7b7267">${safeAuthor}</text>
-  <text x="600" y="1580" text-anchor="middle" font-family="serif" font-size="28" fill="#7b7267">${escapeXml(tr('墨刻 · 离线电子书'))}</text>
+  <text x="600" y="1580" text-anchor="middle" font-family="serif" font-size="28" fill="#7b7267">${escapeXml(tr('墨Co · 离线电子书'))}</text>
 </svg>`;
 }
 

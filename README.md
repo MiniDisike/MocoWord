@@ -1,4 +1,4 @@
-# MoCoWord 
+# MoCoWord
 
 **English** · [中文](README.zh-CN.md)
 
@@ -35,7 +35,7 @@ A Markdown-first document and research library with a lightweight writing surfac
 
 ### A better word when you need one
 - Select a word and open **✦ Synonyms** for a compact suggestion panel.
-- **Chinese**: the built-in curated thesaurus (墨刻近义词, open-sourced at [moco-thesaurus](https://github.com/MiniDisike/moco-thesaurus)) separates *close synonyms* from *near synonyms*. Near matches appear in a warm tone with a dashed badge and usage notes, so you check the context before replacing. Classical, dialect and register labels (spoken, written, honorific, regional...) are shown where they apply, and polysemous words are grouped by sense.
+- **Chinese**: the built-in curated thesaurus (MoCoWord近义词, open-sourced at [moco-thesaurus](https://github.com/MiniDisike/moco-thesaurus)) separates *close synonyms* from *near synonyms*. Near matches appear in a warm tone with a dashed badge and usage notes, so you check the context before replacing. Classical, dialect and register labels (spoken, written, honorific, regional...) are shown where they apply, and polysemous words are grouped by sense.
 - **English**: synonym suggestions are powered by the bundled Princeton WordNet 3.0.
 - Replace in one click, undo in one step - all offline.
 
@@ -68,7 +68,7 @@ Plain workspaces are ordinary Markdown folders: convenient for external editors,
 
 ## Download
 
-Windows 10/11 (x64) builds are published in [Releases](https://github.com/MiniDislike/MocoWordStudio/releases). There is no installer: unpack the archive and run `墨刻.exe`.
+Windows 10/11 (x64) builds are published in [Releases](https://github.com/MiniDislike/MocoWordStudio/releases). There is no installer: unpack the archive and run `MoCoWord.exe`.
 
 ## Build from source
 
@@ -78,7 +78,7 @@ Requires Windows 10/11 x64 and Node.js 22+.
 npm install
 npm start        # run in development
 npm run build    # build the renderer and worker bundles
-npm run pack     # package release/墨刻-win32-x64/墨刻.exe
+npm run pack     # package release/MoCoWord-win32-x64/MoCoWord.exe
 ```
 
 Run the test suite with:
@@ -110,7 +110,7 @@ test/              backend and Electron UI tests
 - [docx](https://github.com/dolanmiu/docx) - Word export
 - [iconv-lite](https://github.com/ashtuchkin/iconv-lite) - legacy text encodings
 - [wordnet-db](https://github.com/moos/wordnet-db) - Princeton WordNet 3.0 data
-- [墨刻近义词词典 (moco-thesaurus)](https://github.com/MiniDisike/moco-thesaurus) - Chinese synonym and idiom data
+- [MoCoWord近义词词典 (moco-thesaurus)](https://github.com/MiniDisike/moco-thesaurus) - Chinese synonym and idiom data
 - [esbuild](https://esbuild.github.io/) - bundling (development)
 - [Marcellus](https://fonts.google.com/specimen/Marcellus) - brand typeface (SIL OFL)
 

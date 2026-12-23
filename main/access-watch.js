@@ -16,7 +16,7 @@ const ACCESS_CANARIES = [
   '.inkwell/~$index.docx',
   '资料/~$资料缓存.docx',
   '便签/~$便签缓存.tmp',
-  '~$墨刻缓存.tmp',
+  '~$MoCoWord缓存.tmp',
 ];
 
 const PS_SCRIPT = `

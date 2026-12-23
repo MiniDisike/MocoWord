@@ -5,19 +5,24 @@
   'use strict';
 
   
-  const LOCALES = [
-    { code: 'zh-CN', nativeName: '简体中文', englishName: 'Simplified Chinese', dir: 'ltr', brand: '墨刻', productName: '墨刻' },
-    { code: 'zh-TW', nativeName: '繁體中文', englishName: 'Traditional Chinese', dir: 'ltr', brand: '墨刻', productName: '墨刻' },
-    { code: 'en', nativeName: 'English', englishName: 'English', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
-    { code: 'ja', nativeName: '日本語', englishName: 'Japanese', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
-    { code: 'ko', nativeName: '한국어', englishName: 'Korean', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
-    { code: 'fr', nativeName: 'Français', englishName: 'French', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
-    { code: 'de', nativeName: 'Deutsch', englishName: 'German', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
-    { code: 'es', nativeName: 'Español', englishName: 'Spanish', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
-    { code: 'pt', nativeName: 'Português', englishName: 'Portuguese', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
-    { code: 'ru', nativeName: 'Русский', englishName: 'Russian', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
-    { code: 'it', nativeName: 'Italiano', englishName: 'Italian', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
-  ];
+  function readLocaleRegistry() {
+    if (root && Array.isArray(root.__COMO_LOCALES_META__) && root.__COMO_LOCALES_META__.length) {
+      return root.__COMO_LOCALES_META__;
+    }
+    if (typeof require === 'function') {
+      try {
+        const loaded = require('../locales/languages.json');
+        if (Array.isArray(loaded) && loaded.length) return loaded;
+      } catch (_) {
+        
+      }
+    }
+    return [
+      { code: 'zh-CN', nativeName: '简体中文', englishName: 'Simplified Chinese', dir: 'ltr', brand: '墨Co', productName: '墨Co' },
+      { code: 'en', nativeName: 'English', englishName: 'English', dir: 'ltr', brand: 'MoCoWord', productName: 'MoCoWord' },
+    ];
+  }
+  const LOCALES = readLocaleRegistry();
   const LOCALE_CODES = LOCALES.map((item) => item.code);
   const LOCALE_MAP = new Map(LOCALES.map((item) => [item.code, item]));
   const FALLBACK_LOCALE = 'en';
@@ -236,7 +241,10 @@
       core = core.slice(0, core.length - trail.length);
     }
     if (!core) return raw;
-    if (!containsSourceChar(core)) return raw;
+    if (!containsSourceChar(core)) {
+      const plain = vars && typeof vars === 'object' ? interpolateVars(core, vars) : core;
+      return lead + plain + trail;
+    }
     let out = lookupInLocale(code, core, 0);
     if (vars && typeof vars === 'object') out = interpolateVars(out, vars);
     return lead + out + trail;

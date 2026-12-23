@@ -1,8 +1,15 @@
 {
   "generatedAt": "2026-12-21T17:17:43.024Z",
-  "count": 2074,
+  "count": 2095,
   "patternCount": 316,
   "entries": [
+    {
+      "key": "-moco导入",
+      "files": [
+        "main.js"
+      ],
+      "occurrences": 1
+    },
     {
       "key": "- {0} 第 {1} 行：{2}{3}",
       "files": [
@@ -1115,6 +1122,13 @@
       "occurrences": 1
     },
     {
+      "key": "版本号",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "版本历史",
       "files": [
         "src/renderer.js"
@@ -1174,6 +1188,13 @@
       "key": "包含所选章节的灵感便签（默认否）",
       "files": [
         "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "包含图片，无法完整保存为纯文本。请改用 HTML / Word / PDF / EPUB，勾选“连文件相关资料一起导出”，或选择“文字 + 图片路径清单”。",
+      "files": [
+        "main/export.js"
       ],
       "occurrences": 1
     },
@@ -2401,7 +2422,7 @@
       "occurrences": 1
     },
     {
-      "key": "不是墨刻工作区或备份目录",
+      "key": "不是墨Co工作区或备份目录",
       "files": [
         "main/backup.js"
       ],
@@ -2415,7 +2436,7 @@
       "occurrences": 1
     },
     {
-      "key": "不是有效的墨刻保险箱",
+      "key": "不是有效的墨Co保险箱",
       "files": [
         "main/crypto.js"
       ],
@@ -3033,7 +3054,7 @@
       "occurrences": 1
     },
     {
-      "key": "磁盘上的「{0}」已经被外部删除。当前编辑区里的内容还在，墨刻不会静默丢弃任何一份。",
+      "key": "磁盘上的「{0}」已经被外部删除。当前编辑区里的内容还在，墨Co不会静默丢弃任何一份。",
       "files": [
         "src/renderer.js"
       ],
@@ -3560,6 +3581,13 @@
       "occurrences": 1
     },
     {
+      "key": "当前版本",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "当前保险箱没有进行中的找回倒数",
       "files": [
         "main/recovery.js"
@@ -3847,6 +3875,13 @@
       "occurrences": 1
     },
     {
+      "key": "导出范围里有缺失或无法解析的图片，无法完整导出相关资料。请先修复。",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "导出明文资料包？",
       "files": [
         "src/renderer.js"
@@ -4054,6 +4089,13 @@
     },
     {
       "key": "导入文档到保险箱",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "导入资料包",
       "files": [
         "src/renderer.js"
       ],
@@ -5089,7 +5131,7 @@
       "occurrences": 1
     },
     {
-      "key": "工作区清单 project.json 被外部修改。墨刻没有自动写回；建议确认后重新打开工作区刷新。",
+      "key": "工作区清单 project.json 被外部修改。墨Co没有自动写回；建议确认后重新打开工作区刷新。",
       "files": [
         "src/renderer.js"
       ],
@@ -5296,7 +5338,7 @@
       "occurrences": 1
     },
     {
-      "key": "关于墨刻",
+      "key": "关于墨Co",
       "files": [
         "src/renderer.js"
       ],
@@ -5897,6 +5939,13 @@
       "occurrences": 1
     },
     {
+      "key": "检查更新",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "检索",
       "files": [
         "src/index.html"
@@ -6385,6 +6434,13 @@
     },
     {
       "key": "例如：我最常用的文档集名称？",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "连文件相关资料一起导出（只复制所选文档引用的图片等资料）",
       "files": [
         "src/renderer.js"
       ],
@@ -6952,7 +7008,7 @@
       "occurrences": 1
     },
     {
-      "key": "墨刻",
+      "key": "MoCoWord",
       "files": [
         "main.js",
         "src/index.html",
@@ -6962,56 +7018,56 @@
       "occurrences": 7
     },
     {
-      "key": "墨刻 · 本地优先 · 你的文字只属于你",
+      "key": "墨Co · 本地优先 · 你的文字只属于你",
       "files": [
         "src/index.html"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻 · 离线电子书",
+      "key": "墨Co · 离线电子书",
       "files": [
         "main/ebook.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻 v{0}",
+      "key": "墨Co v{0}",
       "files": [
         "src/renderer.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻 v{0} · 本地优先 · 你的文字只属于你",
+      "key": "墨Co v{0} · 本地优先 · 你的文字只属于你",
       "files": [
         "src/renderer.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻不保存你的密码，也无法从服务器帮你找回。请把密码记在自己信得过的地方。备份是可选建议，不会自动复制文件，也不影响正常保存和解锁；需要时请手动备份。",
+      "key": "墨Co不保存你的密码，也无法从服务器帮你找回。请把密码记在自己信得过的地方。备份是可选建议，不会自动复制文件，也不影响正常保存和解锁；需要时请手动备份。",
       "files": [
         "src/renderer.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻词库",
+      "key": "墨Co词库",
       "files": [
         "src/renderer.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻导出",
+      "key": "墨Co导出",
       "files": [
         "main/export.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻近义词",
+      "key": "墨Co近义词词典",
       "files": [
         "main/dictionaries.js",
         "src/renderer.js"
@@ -7019,42 +7075,42 @@
       "occurrences": 4
     },
     {
-      "key": "墨刻近义词 · cocovs 制作",
+      "key": "墨Co近义词词典 · cocovs 制作",
       "files": [
         "src/renderer.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻近义词由 cocovs 制作",
+      "key": "墨Co近义词词典由 cocovs 制作",
       "files": [
         "src/renderer.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻近义词由 cocovs 制作；词林 Apache-2.0；成语 MIT；jieba 词频 MIT",
+      "key": "墨Co近义词词典由 cocovs 制作；词林 Apache-2.0；成语 MIT；jieba 词频 MIT",
       "files": [
         "main/dictionaries.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻近义词暂未收录这个词，也没有足够可靠的参考词。可以试试更短的常用词，或换一种说法再查。",
+      "key": "墨Co近义词词典暂未收录这个词，也没有足够可靠的参考词。可以试试更短的常用词，或换一种说法再查。",
       "files": [
         "src/renderer.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻启动失败",
+      "key": "墨Co启动失败",
       "files": [
         "main.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "墨刻正在启动",
+      "key": "墨Co正在启动",
       "files": [
         "src/splash.html"
       ],
@@ -7184,14 +7240,14 @@
       "occurrences": 2
     },
     {
-      "key": "内置「墨刻近义词」不可删除",
+      "key": "内置「墨Co近义词词典」不可删除",
       "files": [
         "src/renderer.js"
       ],
       "occurrences": 1
     },
     {
-      "key": "内置「墨刻近义词」不可删除；外部词库按 JSON/CSV 导入，只在本地读取。",
+      "key": "内置「墨Co近义词词典」不可删除；外部词库按 JSON/CSV 导入，只在本地读取。",
       "files": [
         "src/index.html"
       ],
@@ -7210,6 +7266,13 @@
       "key": "你有未保存的修改。",
       "files": [
         "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "您可利用人工智能添加您所需的任何功能。",
+      "files": [
+        "src/index.html"
       ],
       "occurrences": 1
     },
@@ -8428,6 +8491,13 @@
       "occurrences": 1
     },
     {
+      "key": "如果工作区里已有同名文档，要合并到原文档吗？合并会追加正文、保留批注，并把重名的图片改名为“原名 -moco导入”，更多重名再加编号。选择“新建副本”则不改动原文档。",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "如果里面还有词条，需要先迁移；删除后进入回收站。",
       "files": [
         "src/renderer.js"
@@ -8435,7 +8505,7 @@
       "occurrences": 1
     },
     {
-      "key": "如果这张图片仍被其它文档引用，墨刻会拒绝删除资产。回收站可恢复。",
+      "key": "如果这张图片仍被其它文档引用，墨Co会拒绝删除资产。回收站可恢复。",
       "files": [
         "src/renderer.js"
       ],
@@ -8452,6 +8522,13 @@
       "key": "如需预防遗忘，可在下方同时配置安全问题与找回方式：答对可立即打开，也可选择延迟打开；不回答答案时，还可设置为等待指定天数后打开。找回仅限本机与当前 Windows 账户，更换电脑不可用；卸载或删除应用目录后倒数会从头计算，不需要时请关闭。",
       "files": [
         "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "软件更新",
+      "files": [
+        "src/index.html"
       ],
       "occurrences": 1
     },
@@ -9484,6 +9561,13 @@
       "occurrences": 1
     },
     {
+      "key": "图片等资料会复制到导出文件旁的 .materials 文件夹；Markdown 正文使用相对路径，TXT 保持纯文字。",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "图片过大，压缩后仍超过批注容量",
       "files": [
         "src/renderer.js"
@@ -9492,6 +9576,13 @@
     },
     {
       "key": "图片过大（上限 100MB）：{0}",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "图片会内嵌到 HTML / Word / PDF / EPUB；Markdown / TXT 会把引用的资料复制到 .materials 文件夹。",
       "files": [
         "src/renderer.js"
       ],
@@ -9618,7 +9709,7 @@
       "occurrences": 1
     },
     {
-      "key": "退出墨刻",
+      "key": "退出墨Co",
       "files": [
         "main.js"
       ],
@@ -10017,7 +10108,7 @@
       "occurrences": 1
     },
     {
-      "key": "文本工具模块未加载，请重启墨刻",
+      "key": "文本工具模块未加载，请重启墨Co",
       "files": [
         "src/renderer.js"
       ],
@@ -10681,6 +10772,13 @@
       "occurrences": 1
     },
     {
+      "key": "下载并安装",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "仙侠",
       "files": [
         "src/renderer.js"
@@ -11005,6 +11103,13 @@
     },
     {
       "key": "新建分卷",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "新建副本",
       "files": [
         "src/renderer.js"
       ],
@@ -12005,6 +12110,13 @@
       "occurrences": 1
     },
     {
+      "key": "已是最新版本",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "已替换 {0} 处，可用 Ctrl+Z 单步撤销",
       "files": [
         "src/renderer.js"
@@ -12315,14 +12427,14 @@
       "occurrences": 1
     },
     {
-      "key": "用墨刻打开",
+      "key": "用墨Co打开",
       "files": [
         "src/index.html"
       ],
       "occurrences": 1
     },
     {
-      "key": "由墨刻导出的文档集",
+      "key": "由墨Co导出的文档集",
       "files": [
         "main/export.js"
       ],
@@ -13220,6 +13332,13 @@
       "occurrences": 1
     },
     {
+      "key": "正在检查更新…",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "正在启动",
       "files": [
         "src/index.html"
@@ -13814,6 +13933,13 @@
       "occurrences": 1
     },
     {
+      "key": "重启并更新",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "重新扫描工作区？",
       "files": [
         "src/renderer.js"
@@ -13973,6 +14099,13 @@
     },
     {
       "key": "资料包已导入，但有 {0} 张图片未能恢复。",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "资料包已合并到：{0}",
       "files": [
         "src/renderer.js"
       ],
@@ -14170,6 +14303,13 @@
     },
     {
       "key": "自动保存",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "自动检查更新",
       "files": [
         "src/index.html"
       ],
@@ -14583,6 +14723,13 @@
       "occurrences": 1
     },
     {
+      "key": "Oilinstor制作 遵守MIT开源协议",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "PDF 目前只用于导出。",
       "files": [
         "src/index.html"
@@ -14611,7 +14758,7 @@
       "occurrences": 1
     },
     {
-      "key": "Windows 10/11 会保护“默认应用”：这里会先把墨刻注册为可选的打开方式，并在该扩展名没有默认程序时接管默认值。若系统没有立即切换，请在“设置 → 默认应用”里确认。",
+      "key": "Windows 10/11 会保护“默认应用”：这里会先把墨Co注册为可选的打开方式，并在该扩展名没有默认程序时接管默认值。若系统没有立即切换，请在“设置 → 默认应用”里确认。",
       "files": [
         "src/index.html"
       ],
@@ -14663,7 +14810,7 @@
       "occurrences": 1
     },
     {
-      "key": "WordNet 3.0 · 墨刻近义词",
+      "key": "WordNet 3.0 · 墨Co近义词词典",
       "files": [
         "src/renderer.js"
       ],

@@ -122,6 +122,27 @@ function cleanDocsOf(docs) {
   }));
 }
 
+function markdownImageToken(image, src) {
+  const alt = String(image.alt || '').replace(/\r?\n/g, ' ').replace(/\]/g, '\\]');
+  const safe = /[\s()<>]/.test(src) ? `<${src}>` : src;
+  const title = image.title ? ` "${String(image.title).replace(/"/g, '\\"')}"` : '';
+  return `![${alt}](${safe}${title})`;
+}
+
+function rewriteImageLinks(content, doc, mapper) {
+  if (!mapper) return String(content || '');
+  return imageRefs.replaceImageTokens(content, (image) => {
+    const next = mapper(doc, image);
+    return next ? markdownImageToken(image, next) : undefined;
+  });
+}
+
+function relativeLink(fromDir, target) {
+  let rel = path.relative(fromDir, target).split(path.sep).join('/');
+  if (!rel.startsWith('.')) rel = `./${rel}`;
+  return rel;
+}
+
 function buildMarkdown(title, docs, options = {}) {
   const cleanDocs = cleanDocsOf(docs);
   
@@ -136,7 +157,9 @@ function buildMarkdown(title, docs, options = {}) {
       tr('> 注意：本稿包含图片。当前导出只保留 Markdown 图片引用，图片文件未随文件打包；换电脑或分享前请同时复制 assets/ 目录。\n')
     );
   }
-  for (const doc of cleanDocs) parts.push(chapterWithHeading(doc).trim());
+  for (const doc of cleanDocs) {
+    parts.push(rewriteImageLinks(chapterWithHeading(doc), doc, options.mapImageSrc).trim());
+  }
   if (options.incompleteImages) {
     const refs = collectImageRefs(cleanDocs);
     if (refs.length) {
@@ -162,6 +185,161 @@ function collectImageRefs(docs) {
     }
   }
   return refs;
+}
+
+function materialsDirFor(outputPath) {
+  const ext = path.extname(outputPath);
+  return `${ext ? outputPath.slice(0, -ext.length) : outputPath}.materials`;
+}
+
+async function collectRelatedMaterials({ docs, loader, isCancelled }) {
+  const files = new Map();
+  for (const doc of docs) {
+    for (const image of imageRefs.findImages(doc.content || '')) {
+      if (isCancelled && isCancelled()) {
+        const err = new Error('导出已取消');
+        err.code = 'cancelled';
+        throw err;
+      }
+      const rel = imageRefs.resolveImagePath(doc.path || '', image.src);
+      if (!rel || !imageRefs.isWorkspaceAssetPath(rel)) continue;
+      let entry = files.get(rel);
+      if (!entry) {
+        const loaded = await loader(doc.path || '', image.src);
+        if (!loaded) continue;
+        entry = {
+          rel,
+          mime: loaded.mime || '',
+          data: loaded.data,
+          refs: [],
+        };
+        files.set(rel, entry);
+      }
+      entry.refs.push({
+        docId: doc.docId || null,
+        docTitle: doc.title || '',
+        line: image.line,
+        src: image.src,
+        alt: image.alt || '',
+      });
+    }
+  }
+  return [...files.values()];
+}
+
+function buildMaterialsReadme({ title, docs, files }) {
+  const docLines = docs.map((doc) => `- ${doc.title || doc.path || doc.docId || ''}`).join('\n');
+  const lines = [
+    '墨Co 导出资料',
+    '================',
+    '',
+    `本次导出的文档：${title || ''}`,
+    '',
+    '这个文件夹只保存所选文档实际引用到的图片等资料，不会复制整个资料库。',
+    `共 ${files.length} 个资料文件，路径与清单见 materials.json。`,
+    '',
+    '文档清单：',
+    docLines || '-（无）',
+    '',
+    'Markdown 导出已把图片链接改为本文件夹里的相对路径；TXT 等纯文本无法显示图片，可按 materials.json 的原位置对应查看。',
+    '',
+    '---',
+    '',
+    'MoCoWord export materials',
+    '========================',
+    '',
+    'Only the files actually referenced by the exported documents are copied here; the shared library is not exported wholesale.',
+    `${files.length} material file(s). See materials.json for the file list and original references.`,
+    '',
+  ];
+  return lines.join('\n');
+}
+
+async function prepareRelatedMaterials({ docs, title, outputPath, loader, isCancelled }) {
+  const materialsDir = materialsDirFor(outputPath);
+  const files = await collectRelatedMaterials({ docs, loader, isCancelled });
+  const manifest = {
+    format: 'mocoword-export-materials',
+    version: 1,
+    createdAt: new Date().toISOString(),
+    title,
+    documents: docs.map((doc) => ({
+      docId: doc.docId || null,
+      title: doc.title || '',
+      path: doc.path || '',
+      type: doc.type || '',
+    })),
+    files: files.map((file) => ({
+      path: file.rel,
+      source: file.rel,
+      mime: file.mime,
+      bytes: file.data.length,
+      references: file.refs,
+    })),
+  };
+  return { materialsDir, files, manifest };
+}
+
+async function commitRelatedMaterials({ prepared }) {
+  const { materialsDir, files, manifest } = prepared;
+  const parent = path.dirname(materialsDir);
+  const tempDir = path.join(
+    parent,
+    `.${path.basename(materialsDir)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+  );
+  const backupDir = path.join(
+    parent,
+    `.${path.basename(materialsDir)}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.bak`
+  );
+  await fsp.mkdir(tempDir, { recursive: true });
+  try {
+    for (const file of files) {
+      const target = path.join(tempDir, ...file.rel.split('/'));
+      await fsp.mkdir(path.dirname(target), { recursive: true });
+      await fsp.writeFile(target, file.data);
+    }
+    await fsp.writeFile(
+      path.join(tempDir, 'materials.json'),
+      JSON.stringify(manifest, null, 2),
+      'utf8'
+    );
+    await fsp.writeFile(
+      path.join(tempDir, 'README.txt'),
+      buildMaterialsReadme({ title: manifest.title, docs: manifest.documents, files }),
+      'utf8'
+    );
+  } catch (err) {
+    await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+  let hadOld = false;
+  try {
+    await fsp.rename(materialsDir, backupDir);
+    hadOld = true;
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+      throw err;
+    }
+  }
+  try {
+    await fsp.rename(tempDir, materialsDir);
+  } catch (err) {
+    if (hadOld) await fsp.rename(backupDir, materialsDir).catch(() => {});
+    await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+  return {
+    dir: materialsDir,
+    files: files.length,
+    rollback: async () => {
+      await fsp.rm(materialsDir, { recursive: true, force: true }).catch(() => {});
+      if (hadOld) await fsp.rename(backupDir, materialsDir).catch(() => {});
+    },
+    finalize: async () => {
+      if (hadOld) await fsp.rm(backupDir, { recursive: true, force: true }).catch(() => {});
+    },
+  };
 }
 
 function buildTxt(title, docs, options = {}) {
@@ -363,7 +541,7 @@ function buildHtml(title, author, docs, options = {}) {
     ${cover}
     <h1>${escapeHtml(title)}</h1>
     <div class="author">${escapeHtml(author || '')}</div>
-    <div class="date">${escapeHtml(date)} · ${escapeHtml(tr('墨刻导出'))}</div>
+    <div class="date">${escapeHtml(date)} · ${escapeHtml(tr('墨Co导出'))}</div>
   </header>
   ${tocHtml}
   ${sections.join('\n')}
@@ -612,7 +790,7 @@ async function buildDocx(title, author, docs, options = {}) {
   const document = new Document({
     creator: i18n.getMeta().productName,
     title,
-    description: tr('由墨刻导出的文档集'),
+    description: tr('由墨Co导出的文档集'),
     features: { updateFields: true },
     styles: {
       default: {
@@ -754,9 +932,11 @@ async function preflightExport({ workspace, payload = {} }) {
   const chars = chapters.reduce((sum, item) => sum + item.chars, 0);
   const hasImages = analysis.images.length + analysis.missing.length > 0;
   const missing = analysis.missing;
+  const includeRelatedFiles = payload.includeRelatedFiles === true;
+  const canCarryImages = !hasImages || (includeRelatedFiles && missing.length === 0);
   const availability = {
-    md: !hasImages,
-    txt: !hasImages,
+    md: canCarryImages,
+    txt: canCarryImages,
     html: missing.length === 0,
     docx: missing.length === 0,
     pdf: missing.length === 0,
@@ -764,6 +944,7 @@ async function preflightExport({ workspace, payload = {} }) {
   };
   return {
     scope: payload.scope || 'doc',
+    includeRelatedFiles,
     chapters,
     chapterCount: chapters.length,
     chars,
@@ -849,6 +1030,7 @@ async function runExport({ win, workspace, payload, onProgress, isCancelled }) {
   const fmt = FORMATS[payload?.format] ? payload.format : 'docx';
   const preflight = await preflightExport({ workspace, payload });
   const allowIncompleteImages = payload?.allowIncompleteImages === true;
+  const includeRelatedFiles = payload?.includeRelatedFiles === true;
   if (preflight.missing.length && !(allowIncompleteImages && (fmt === 'md' || fmt === 'txt'))) {
     const err = new Error(
       `导出范围里有 ${preflight.missing.length} 张图片缺失或无法解析，已停止导出。请先修复：` +
@@ -861,8 +1043,10 @@ async function runExport({ win, workspace, payload, onProgress, isCancelled }) {
     err.details = preflight.missing;
     throw err;
   }
-  if ((fmt === 'md' || fmt === 'txt') && preflight.hasImages && !allowIncompleteImages) {
-    const err = new Error('包含图片，无法完整保存为纯文本。请改用 HTML / Word / PDF / EPUB，或选择“文字 + 图片路径清单”。');
+  if ((fmt === 'md' || fmt === 'txt') && preflight.hasImages && !allowIncompleteImages && !includeRelatedFiles) {
+    const err = new Error(
+      tr('包含图片，无法完整保存为纯文本。请改用 HTML / Word / PDF / EPUB，勾选“连文件相关资料一起导出”，或选择“文字 + 图片路径清单”。')
+    );
     err.code = 'images-blocked';
     throw err;
   }
@@ -910,8 +1094,26 @@ async function runExport({ win, workspace, payload, onProgress, isCancelled }) {
   };
   onProgress?.({ phase: 'prepare', percent: 5, message: '准备导出…' });
   checkCancelled();
+  let related = null;
+  if (includeRelatedFiles) {
+    onProgress?.({ phase: 'assets', percent: 8, message: '收集相关资料…' });
+    related = await prepareRelatedMaterials({ docs, title: bookTitle, outputPath, loader, isCancelled });
+    checkCancelled();
+  }
   if (fmt === 'md') {
-    buffer = Buffer.from(buildMarkdown(bookTitle, docs, { incompleteImages: allowIncompleteImages }), 'utf8');
+    buffer = Buffer.from(
+      buildMarkdown(bookTitle, docs, {
+        incompleteImages: allowIncompleteImages,
+        mapImageSrc: related
+          ? (doc, image) => {
+              const rel = imageRefs.resolveImagePath(doc.path || '', image.src);
+              if (!rel || !related.files.some((file) => file.rel === rel)) return null;
+              return relativeLink(path.dirname(outputPath), path.join(related.materialsDir, ...rel.split('/')));
+            }
+          : null,
+      }),
+      'utf8'
+    );
   } else if (fmt === 'txt') {
     const body = buildTxt(bookTitle, docs, { incompleteImages: allowIncompleteImages });
     buffer = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body, 'utf8')]);
@@ -978,18 +1180,19 @@ async function runExport({ win, workspace, payload, onProgress, isCancelled }) {
     annotationBuffer = Buffer.from(annotationDoc.content, 'utf8');
   }
   onProgress?.({ phase: 'write', percent: 92, message: splitAnnotations ? '写入正文与批注文件…' : '写入文件…' });
+  const materials = related ? await commitRelatedMaterials({ prepared: related }) : null;
   let annotationExisted = false;
   let annotationWritten = false;
-  if (annotationBuffer) {
-    try {
-      annotationExisted = fs.existsSync(annotationPath);
-    } catch (_) {
-      annotationExisted = false;
-    }
-    await writeBufferAtomic(annotationPath, annotationBuffer);
-    annotationWritten = true;
-  }
   try {
+    if (annotationBuffer) {
+      try {
+        annotationExisted = fs.existsSync(annotationPath);
+      } catch (_) {
+        annotationExisted = false;
+      }
+      await writeBufferAtomic(annotationPath, annotationBuffer);
+      annotationWritten = true;
+    }
     await writeBufferAtomic(outputPath, buffer);
   } catch (err) {
     if (annotationWritten && !annotationExisted) {
@@ -999,8 +1202,10 @@ async function runExport({ win, workspace, payload, onProgress, isCancelled }) {
         
       }
     }
+    if (materials) await materials.rollback().catch(() => {});
     throw err;
   }
+  if (materials) await materials.finalize().catch(() => {});
   onProgress?.({ phase: 'done', percent: 100, message: '导出完成' });
   return {
     ok: true,
@@ -1008,6 +1213,8 @@ async function runExport({ win, workspace, payload, onProgress, isCancelled }) {
     annotationPath: splitAnnotations ? annotationPath : '',
     annotationCount,
     annotationBytes: annotationBuffer ? annotationBuffer.length : 0,
+    materialsPath: materials ? materials.dir : '',
+    materialsCount: materials ? materials.files : 0,
     format: fmt,
     bytes: buffer.length,
     chapters: docs.length,

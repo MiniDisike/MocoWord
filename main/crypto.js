@@ -98,7 +98,7 @@ function wrapKeyForPassword(key, password, kdf, vaultId) {
 
 
 function rewrapVaultHeader(header, newPassword, key, { newSalt = true } = {}) {
-  if (!header || header.magic !== MAGIC) throw new Error('不是有效的墨刻保险箱');
+  if (!header || header.magic !== MAGIC) throw new Error('不是有效的墨Co保险箱');
   if (!Buffer.isBuffer(key) || key.length !== KEY_BYTES) throw new Error('保险箱密钥无效');
   const salt = newSalt ? crypto.randomBytes(32).toString('base64') : header.kdf.salt;
   const kdf = { name: 'scrypt', salt, ...KDF };
@@ -115,7 +115,7 @@ function rewrapVaultHeader(header, newPassword, key, { newSalt = true } = {}) {
 
 
 function keyFromHeader(password, header) {
-  if (!header || header.magic !== MAGIC) throw new Error('不是有效的墨刻保险箱');
+  if (!header || header.magic !== MAGIC) throw new Error('不是有效的墨Co保险箱');
   if (header.keyWrap) {
     let kek = null;
     try {

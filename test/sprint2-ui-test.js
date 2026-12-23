@@ -456,7 +456,7 @@ async function phaseNormal(app, data, base) {
       scope: 'selected',
       docIds: ${JSON.stringify(ids)},
       title: 'Sprint2 导出',
-      author: '墨刻测试',
+      author: 'MoCoWord测试',
       language: 'zh-CN',
       outputPath: '',
       coverPath: ${JSON.stringify(data.coverPath)},
