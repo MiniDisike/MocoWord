@@ -201,6 +201,15 @@ function refreshDomTranslations() {
       if (el.getAttribute(attr) !== out) el.setAttribute(attr, out);
     }
   }
+  updateCreditsBrand();
+}
+
+function updateCreditsBrand() {
+  const el = document.getElementById('app-credits-brand');
+  if (!el) return;
+  const code = i18n && typeof i18n.getLocale === 'function' ? String(i18n.getLocale() || '') : 'zh-CN';
+  const brand = /^zh(-|$)/i.test(code) ? '墨Co Word' : 'MocoWord';
+  if (el.textContent !== brand) el.textContent = brand;
 }
 
 if (i18n) {
@@ -746,6 +755,10 @@ async function checkForUpdates() {
       setUpdateStatus(`检查失败：${result?.message || result?.error || '网络不可用'}`);
       return;
     }
+    if (result.pending && result.pending.version) {
+      showUpdateReady(result.pending.version);
+      return;
+    }
     if (!result.available) {
       setUpdateStatus(`已是最新版本（v${result.currentVersion}）`);
       const install = $('#btn-install-update');
@@ -762,6 +775,26 @@ async function checkForUpdates() {
     }
   } finally {
     if (btn) btn.disabled = false;
+  }
+}
+
+function showUpdateReady(version) {
+  setUpdateStatus(`v${version} 已下载，重启后完成更新`, 'available');
+  const install = $('#btn-install-update');
+  if (install) {
+    install.hidden = false;
+    install.disabled = false;
+    install.dataset.mode = 'install';
+    setText(install, '重启并更新');
+  }
+}
+
+async function restoreUpdateStatus() {
+  try {
+    const status = await bridge.updateStatus?.();
+    if (status && status.ready && status.version) showUpdateReady(status.version);
+  } catch (_) {
+    
   }
 }
 
@@ -2208,6 +2241,7 @@ function createEditor() {
 /* ---------- 对照分屏 ---------- */
 let compareEditor = null;
 let compareTimer = 0;
+let compareContent = '';
 
 function compareTabLabel(tab) {
   return tab.title || tab.meta?.title || '未命名';
@@ -2242,8 +2276,9 @@ function setCompareDoc(docId) {
   const data = compareDocData(docId);
   if (!data) return;
   state.compareId = docId;
-  compareEditor.setDoc(data.content || '');
-  compareEditor.setDocContext?.({ path: data.path });
+  compareContent = data.content || '';
+  compareEditor.setDocContext?.({ docPath: data.path || '', docId });
+  compareEditor.setDoc(compareContent);
   const select = $('#compare-doc');
   if (select) select.value = docId;
 }
@@ -2270,6 +2305,7 @@ function openComparePane(docId) {
   if (!pane || !host) return;
   pane.hidden = false;
   updateCompareButton();
+  restoreCompareBasis();
   if (!compareEditor && typeof window.createInkEditor === 'function') {
     compareEditor = window.createInkEditor({
       parent: host,
@@ -2303,15 +2339,164 @@ function closeComparePane() {
   const pane = $('#compare-pane');
   if (pane) pane.hidden = true;
   state.compareId = null;
+  compareContent = '';
+  clearTimeout(compareTimer);
   updateCompareButton();
+}
+
+/* ---------- 分屏宽度拖拽调节 ---------- */
+const COMPARE_BASIS_KEY = 'ink-compare-basis';
+
+function comparePaneBounds() {
+  const pane = $('#compare-pane');
+  const wrap = pane && pane.parentElement;
+  if (!pane || !wrap) return null;
+  const wrapWidth = wrap.clientWidth;
+  if (!wrapWidth) return null;
+  const minPx = parseFloat(getComputedStyle(pane).minWidth) || 220;
+  const maxPx = Math.max(minPx, Math.min(wrapWidth * 0.62, wrapWidth - 240));
+  return { pane, wrapWidth, minPx, maxPx };
+}
+
+function setCompareBasis(pct, { persist = true } = {}) {
+  const bounds = comparePaneBounds();
+  if (!bounds || !Number.isFinite(pct)) return null;
+  const { pane, wrapWidth, minPx, maxPx } = bounds;
+  const clampedPx = Math.min(Math.max((pct / 100) * wrapWidth, minPx), maxPx);
+  const finalPct = Math.round((clampedPx / wrapWidth) * 1000) / 10;
+  pane.style.flexBasis = `${finalPct}%`;
+  if (persist) {
+    try {
+      localStorage.setItem(COMPARE_BASIS_KEY, pane.style.flexBasis);
+    } catch (_) {
+      
+    }
+  }
+  return finalPct;
+}
+
+function restoreCompareBasis() {
+  const pane = $('#compare-pane');
+  if (!pane) return;
+  let saved = null;
+  try {
+    saved = parseFloat(localStorage.getItem(COMPARE_BASIS_KEY));
+  } catch (_) {
+    
+  }
+  if (Number.isFinite(saved)) setCompareBasis(saved, { persist: false });
+  else pane.style.flexBasis = '';
+}
+
+function resetCompareBasis() {
+  const pane = $('#compare-pane');
+  if (pane) pane.style.flexBasis = '';
+  try {
+    localStorage.removeItem(COMPARE_BASIS_KEY);
+  } catch (_) {
+    
+  }
+}
+
+function nudgeCompareBasis(deltaPct) {
+  const pane = $('#compare-pane');
+  if (!pane || pane.hidden) return;
+  const current = parseFloat(pane.style.flexBasis);
+  setCompareBasis((Number.isFinite(current) ? current : 46) + deltaPct);
+}
+
+function setupCompareResizer() {
+  const divider = $('#compare-divider');
+  const pane = $('#compare-pane');
+  if (!divider || !pane) return;
+  let drag = null;
+  divider.addEventListener('pointerdown', (event) => {
+    if (pane.hidden || event.button !== 0) return;
+    const bounds = comparePaneBounds();
+    if (!bounds) return;
+    event.preventDefault();
+    try {
+      divider.setPointerCapture(event.pointerId);
+    } catch (_) {
+      
+    }
+    drag = {
+      startX: event.clientX,
+      startPx: pane.getBoundingClientRect().width,
+      wrapWidth: bounds.wrapWidth,
+    };
+    document.body.classList.add('resizing-compare');
+  });
+  divider.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const nextPx = drag.startPx - (event.clientX - drag.startX);
+    setCompareBasis((nextPx / drag.wrapWidth) * 100, { persist: false });
+  });
+  const endDrag = (event) => {
+    if (!drag) return;
+    drag = null;
+    document.body.classList.remove('resizing-compare');
+    try {
+      divider.releasePointerCapture(event.pointerId);
+    } catch (_) {
+      
+    }
+    const current = pane.style.flexBasis;
+    if (current) {
+      try {
+        localStorage.setItem(COMPARE_BASIS_KEY, current);
+      } catch (_) {
+        
+      }
+    }
+  };
+  divider.addEventListener('pointerup', endDrag);
+  divider.addEventListener('pointercancel', endDrag);
+  divider.addEventListener('dblclick', (event) => {
+    event.preventDefault();
+    resetCompareBasis();
+  });
+  divider.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      nudgeCompareBasis(-2);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      nudgeCompareBasis(2);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      resetCompareBasis();
+    }
+  });
 }
 
 function scheduleCompareRefresh(docId, text) {
   if (!compareEditor || state.compareId !== docId) return;
   clearTimeout(compareTimer);
   compareTimer = setTimeout(() => {
-    if (compareEditor && state.compareId === docId) compareEditor.setDoc(text);
+    if (!compareEditor || state.compareId !== docId) return;
+    if (text === compareContent) return;
+    const scroll = compareEditor.getScroll?.() || 0;
+    compareContent = text;
+    compareEditor.setDoc(text);
+    if (scroll) compareEditor.setScroll?.(scroll);
   }, 300);
+}
+
+function syncComparePane() {
+  updateCompareButton();
+  const pane = $('#compare-pane');
+  if (!pane || pane.hidden) return;
+  fillCompareOptions();
+  const tabs = state.tabs || [];
+  if (!tabs.length) {
+    closeComparePane();
+    return;
+  }
+  if (!state.compareId || !tabs.some((tab) => tab.docId === state.compareId)) {
+    const next = tabs.find((tab) => tab.docId !== state.activeId) || tabs[0];
+    setCompareDoc(next.docId);
+  }
 }
 
 /* ---------- 字体 / 字号下拉 ---------- */
@@ -2474,6 +2659,7 @@ function setupComparePane() {
   $('#compare-close')?.addEventListener('click', () => closeComparePane());
   $('#compare-next')?.addEventListener('click', () => cycleCompareDoc());
   $('#compare-doc')?.addEventListener('change', (event) => setCompareDoc(event.target.value));
+  setupCompareResizer();
   updateCompareButton();
 }
 
@@ -3842,11 +4028,13 @@ function renderTabs() {
     });
     bar.appendChild(node);
   }
+  syncComparePane();
 }
 
 function clearTabs() {
   state.tabs = [];
   state.activeId = null;
+  closeComparePane();
   renderTabs();
   updateStatus();
 }
@@ -7211,6 +7399,7 @@ async function init() {
   updateWelcomeFoot();
   createEditor();
   setupComparePane();
+  restoreUpdateStatus().catch(() => {});
   applySettings();
   loadThesaurusPacks().catch(() => {});
   renderWelcome();
@@ -7260,8 +7449,28 @@ async function init() {
   bridge.onUpdateAvailable?.((payload) => {
     const version = payload?.version || '';
     if (!version) return;
-    setUpdateStatus(`发现新版本 v${version}`, 'available');
     const install = $('#btn-install-update');
+    if (payload.failed) {
+      setUpdateStatus(`v${version} 安装失败，请重新下载安装`, 'available');
+      if (install) {
+        install.hidden = false;
+        install.disabled = false;
+        install.dataset.mode = 'download';
+        setText(install, '下载并安装');
+      }
+      return;
+    }
+    if (payload.ready) {
+      showUpdateReady(version);
+      toast(`v${version} 已下载`, {
+        type: 'info',
+        duration: 6000,
+        actionLabel: '重启更新',
+        onAction: () => installUpdate().catch(() => {}),
+      });
+      return;
+    }
+    setUpdateStatus(`发现新版本 v${version}`, 'available');
     if (install) {
       install.hidden = false;
       install.dataset.mode = 'download';

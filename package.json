@@ -1,7 +1,7 @@
 {
   "name": "como-studio",
   "productName": "MoCoWord",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "墨Co（MoCoWord） · 本地优先的文档资料工作台：可配置符号高亮、资料库、近义词词典、全文检索与加密保险箱。",
   "main": "main.js",
   "author": "MoCoWord",
@@ -27,6 +27,7 @@
     "test:ui:recovery": "node test/recovery-ui-test.js",
     "test:ui:vault-files": "node test/vault-files-ui-test.js && node test/vault-files-private-ui-test.js",
     "test:ui:softkeyboard": "node test/soft-keyboard-ui-test.js",
+    "test:ui:compare": "node test/compare-ui-test.js",
     "test:namer": "node test/namegen-test.js",
     "test:ui:namer": "node test/namegen-ui-test.js",
     "validate:thesaurus": "node resources/dict/tools/validate-zh-extra.js",
@@ -70,7 +71,7 @@
   },
   "devDependencies": {
     "@electron/fuses": "^2.1.3",
-    "@electron/packager": "^19.0.5",
+    "@electron/packager": "^20.3.1",
     "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
     "electron": "40.10.2",

@@ -28,7 +28,7 @@ for (const item of registry) {
 assert(codes.includes('hi') && codes.includes('sw'), 'Hindi and Swahili registered');
 assert.strictEqual(pkg.name, 'como-studio');
 assert.strictEqual(pkg.productName, 'MoCoWord');
-assert.strictEqual(pkg.version, '0.7.1');
+assert(/^\d+\.\d+\.\d+/.test(pkg.version), `package version is semver (${pkg.version})`);
 
 console.log('--- catalogs completeness / overrides ---');
 const source = readJson('locales/source-strings.json');

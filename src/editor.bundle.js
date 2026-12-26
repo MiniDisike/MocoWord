@@ -27144,6 +27144,60 @@
   var INLINE_MARKS = /* @__PURE__ */ new Set(["EmphasisMark", "StrikethroughMark", "CodeMark"]);
   var LINK_PARTS = /* @__PURE__ */ new Set(["URL", "LinkTitle", "LinkLabel"]);
   var LINK_DEFINITION = /^\s{0,3}\[[^\]\n]+\]:/;
+  var QUOTE_PAIRS = { "\u201C": "\u201D", "\u300C": "\u300D", "\u300E": "\u300F", "\u2018": "\u2019" };
+  var QUOTE_CLOSERS = new Map(Object.entries(QUOTE_PAIRS).map(([open, close]) => [close, open]));
+  function createQuoteHighlight(ref) {
+    const build = (view) => {
+      if (!ref || ref.source === true) return Decoration.none;
+      const { state } = view;
+      const marks2 = [];
+      for (const visible of view.visibleRanges) {
+        const stack = [];
+        let pos = visible.from;
+        while (pos <= visible.to) {
+          const line = state.doc.lineAt(pos);
+          pos = line.to + 1;
+          if (lineInCodeBlock(state, line)) continue;
+          for (let i = 0; i < line.text.length; i += 1) {
+            const ch = line.text[i];
+            if (QUOTE_PAIRS[ch]) {
+              stack.push({ open: ch, from: line.from + i });
+              continue;
+            }
+            const open = QUOTE_CLOSERS.get(ch);
+            if (!open) continue;
+            let index = -1;
+            for (let s = stack.length - 1; s >= 0; s -= 1) {
+              if (stack[s].open === open) {
+                index = s;
+                break;
+              }
+            }
+            if (index < 0) continue;
+            const from = stack[index].from + 1;
+            const to = line.from + i;
+            if (to > from) marks2.push(Decoration.mark({ class: "cm-quoted" }).range(from, to));
+            stack.length = index;
+          }
+        }
+      }
+      if (!marks2.length) return Decoration.none;
+      return Decoration.set(marks2, true);
+    };
+    return ViewPlugin.fromClass(
+      class {
+        constructor(view) {
+          this.decorations = build(view);
+        }
+        update(update) {
+          if (update.docChanged || update.viewportChanged || update.transactions.some((tr2) => tr2.effects.some((effect) => effect.is(richRefreshEffect)))) {
+            this.decorations = build(update.view);
+          }
+        }
+      },
+      { decorations: (value) => value.decorations }
+    );
+  }
   var MarkdownMarkWidget = class _MarkdownMarkWidget extends WidgetType {
     constructor(text, className) {
       super();
@@ -27859,6 +27913,9 @@
     ".cm-line.cm-md-quote-line": {
       color: "var(--md-quote)",
       boxShadow: "inset 2px 0 0 var(--border)"
+    },
+    ".cm-quoted": {
+      color: "var(--md-quote)"
     }
   });
   var markdownHighlight = HighlightStyle.define([
@@ -29062,6 +29119,7 @@
     };
     const annotation = annotationStateField(annotationRef, onOpenAnnotation);
     const richHiding = createRichHiding(symbolsRef);
+    const quoteHighlight = createQuoteHighlight(symbolsRef);
     const mention = mentionExtension(onOpenMention, symbolsRef);
     const formatCommands = createFormatCommands({ getView: () => view });
     const flashField = StateField.define({
@@ -29094,6 +29152,7 @@
       markdown(),
       richHiding.plugin,
       richHiding.atomic,
+      quoteHighlight,
       syntaxHighlighting(markdownHighlight),
       history(),
       drawSelection(),

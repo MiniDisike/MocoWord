@@ -11,6 +11,69 @@ const LINK_PARTS = new Set(['URL', 'LinkTitle', 'LinkLabel']);
 
 const LINK_DEFINITION = /^\s{0,3}\[[^\]\n]+\]:/;
 
+const QUOTE_PAIRS = { '“': '”', '「': '」', '『': '』', '‘': '’' };
+const QUOTE_CLOSERS = new Map(Object.entries(QUOTE_PAIRS).map(([open, close]) => [close, open]));
+
+/**
+ * 引号内文字单独着色（只改显示，不改原文）。
+ */
+export function createQuoteHighlight(ref) {
+  const build = (view) => {
+    if (!ref || ref.source === true) return Decoration.none;
+    const { state } = view;
+    const marks = [];
+
+    for (const visible of view.visibleRanges) {
+      const stack = [];
+      let pos = visible.from;
+      while (pos <= visible.to) {
+        const line = state.doc.lineAt(pos);
+        pos = line.to + 1;
+        if (lineInCodeBlock(state, line)) continue;
+        for (let i = 0; i < line.text.length; i += 1) {
+          const ch = line.text[i];
+          if (QUOTE_PAIRS[ch]) {
+            stack.push({ open: ch, from: line.from + i });
+            continue;
+          }
+          const open = QUOTE_CLOSERS.get(ch);
+          if (!open) continue;
+          let index = -1;
+          for (let s = stack.length - 1; s >= 0; s -= 1) {
+            if (stack[s].open === open) { index = s; break; }
+          }
+          if (index < 0) continue;
+          const from = stack[index].from + 1;
+          const to = line.from + i;
+          if (to > from) marks.push(Decoration.mark({ class: 'cm-quoted' }).range(from, to));
+          stack.length = index;
+        }
+      }
+    }
+
+    if (!marks.length) return Decoration.none;
+    return Decoration.set(marks, true);
+  };
+
+  return ViewPlugin.fromClass(
+    class {
+      constructor(view) {
+        this.decorations = build(view);
+      }
+      update(update) {
+        if (
+          update.docChanged ||
+          update.viewportChanged ||
+          update.transactions.some((tr) => tr.effects.some((effect) => effect.is(richRefreshEffect)))
+        ) {
+          this.decorations = build(update.view);
+        }
+      }
+    },
+    { decorations: (value) => value.decorations }
+  );
+}
+
 
 class MarkdownMarkWidget extends WidgetType {
   constructor(text, className) {

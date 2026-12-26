@@ -223,6 +223,7 @@
         <div class="editor-wrap">
           <div id="editor-host" class="editor-host"></div>
           <aside id="compare-pane" class="compare-pane" hidden aria-label="对照文档">
+            <div id="compare-divider" class="compare-divider" role="separator" aria-orientation="vertical" aria-label="调整分屏宽度" title="拖动调整分屏宽度，双击恢复默认" tabindex="0"></div>
             <div class="compare-head">
               <button id="compare-next" class="compare-label" type="button" title="切换到下一个打开的文档">对照</button>
               <select id="compare-doc" class="compare-select" aria-label="选择对照文档"></select>
@@ -532,7 +533,7 @@
             </div>
 
             <div class="app-credits">
-              <div class="app-credits-line"><span class="app-credits-brand no-i18n">MoCoWordMoco</span><span> Oilinstor制作 遵守MIT开源协议</span></div>
+              <div class="app-credits-line"><span class="app-credits-brand no-i18n" id="app-credits-brand"></span><span> Oilinstor制作 遵守MIT开源协议</span></div>
               <div class="app-credits-line">您可利用人工智能添加您所需的任何功能。</div>
               <div class="app-credits-version"><span>版本号</span> <span id="app-version"></span></div>
             </div>

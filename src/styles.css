@@ -617,6 +617,41 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
   position: relative;
 }
 .compare-pane[hidden] { display: none; }
+.compare-divider {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+.compare-divider::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+  transition: background .15s ease, width .15s ease;
+}
+.compare-divider:hover::after,
+.compare-divider:focus-visible::after {
+  background: var(--accent);
+  width: 2px;
+  left: 3.5px;
+}
+body.resizing-compare,
+body.resizing-compare * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+@media (max-width: 1180px) {
+  .compare-pane { flex-basis: 40%; min-width: 220px; }
+}
 .compare-head {
   flex: 0 0 auto;
   display: flex;

@@ -6,6 +6,7 @@ const fsp = fs.promises;
 const os = require('os');
 const path = require('path');
 const assert = require('assert');
+const pkg = require('../package.json');
 const { spawn, execFile } = require('child_process');
 const electronPath = require('electron');
 
@@ -195,7 +196,7 @@ async function main() {
     assert.strictEqual(initial.brand, 'MOCOWORD');
     assert.strictEqual(initial.seal, 'MOCOWORD');
     assert.strictEqual(initial.heading, '——章节树、引号高亮、术语词典、批注便签与本地加密，皆在此间。');
-    assert(initial.footer.includes('墨Co v0.7.1'), `welcome footer brand/version: ${initial.footer}`);
+    assert(initial.footer.includes(`墨Co v${pkg.version}`), `welcome footer brand/version: ${initial.footer}`);
     assert.deepStrictEqual(initial.options, LOCALE_CODES, 'language options list');
     assert.strictEqual(initial.selected, 'zh-CN');
     assert.strictEqual(initial.eyebrow, 'MOCOWORD');
@@ -237,7 +238,7 @@ async function main() {
         [source(code, '打开文件夹'), source(code, '新建文档'), source(code, '新建工作区'), source(code, '新建保险箱')],
         `welcome actions ${code}`
       );
-      assert(info.subtitle && info.foot.includes('v0.7.1'), `subtitle/footer ${code}`);
+      assert(info.subtitle && info.foot.includes(`v${pkg.version}`), `subtitle/footer ${code}`);
       assert(info.docOverflow <= 1 && info.actionsOverflow <= 1, `welcome no overflow ${code}: ${JSON.stringify(info)}`);
       if (['zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'it', 'hi', 'sw'].includes(code)) {
         
@@ -320,7 +321,7 @@ async function main() {
     assert.strictEqual(after.preview, source('ja', '预览'));
     assert.strictEqual(after.save, source('ja', '已保存'));
     assert.strictEqual(after.editor, before.editor, 'manuscript untouched by language switch');
-    assert(after.foot.includes('MoCoWord v0.7.1') && !after.foot.includes('墨刻'), `footer brand localized ja: ${after.foot}`);
+    assert(after.foot.includes(`MoCoWord v${pkg.version}`) && !after.foot.includes('墨刻'), `footer brand localized ja: ${after.foot}`);
     await app.screenshot('i18n-05-workspace-ja.png');
 
     

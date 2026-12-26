@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('ink', {
   checkForUpdates: () => invoke('update:check'),
   downloadUpdate: () => invoke('update:download'),
   installUpdate: () => invoke('update:install'),
+  updateStatus: () => invoke('update:status'),
   onUpdateProgress: (callback) => on('update:progress', callback),
   onUpdateAvailable: (callback) => on('update:available', callback),
   unlockVault: (password) => invoke('workspace:unlock', password),

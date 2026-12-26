@@ -29,7 +29,7 @@ import { markdown } from '@codemirror/lang-markdown';
 import { syntaxHighlighting, HighlightStyle, syntaxTree } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { createRichHiding, richRefreshEffect } from './format/decorations.js';
+import { createRichHiding, createQuoteHighlight, richRefreshEffect } from './format/decorations.js';
 import { createFormatCommands } from './format/commands.js';
 
 const refreshEffect = StateEffect.define();
@@ -324,6 +324,9 @@ const baseTheme = EditorView.theme({
   '.cm-line.cm-md-quote-line': {
     color: 'var(--md-quote)',
     boxShadow: 'inset 2px 0 0 var(--border)',
+  },
+  '.cm-quoted': {
+    color: 'var(--md-quote)',
   },
 });
 
@@ -1645,6 +1648,7 @@ export function createInkEditor({
 
   const annotation = annotationStateField(annotationRef, onOpenAnnotation);
   const richHiding = createRichHiding(symbolsRef);
+  const quoteHighlight = createQuoteHighlight(symbolsRef);
   const mention = mentionExtension(onOpenMention, symbolsRef);
   const formatCommands = createFormatCommands({ getView: () => view });
   const flashField = StateField.define({
@@ -1680,6 +1684,7 @@ export function createInkEditor({
     markdown(),
     richHiding.plugin,
     richHiding.atomic,
+    quoteHighlight,
     syntaxHighlighting(markdownHighlight),
     history(),
     drawSelection(),

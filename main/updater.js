@@ -216,22 +216,37 @@ function helperScript() {
     '$ErrorActionPreference = "Stop"',
     'function Log($msg) { try { Add-Content -LiteralPath $LogFile -Value ("[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $msg) -Encoding UTF8 } catch {} }',
     'Log "helper start pid=$AppPid old=$OldDir new=$NewDir"',
-    'while (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }',
+    '$deadline = (Get-Date).AddMinutes(10)',
+    'while ((Get-Date) -lt $deadline -and (Get-Process -Id $AppPid -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }',
     'Start-Sleep -Milliseconds 800',
+    '$parent = Split-Path -Parent $OldDir',
+    '$leaf = Split-Path -Leaf $OldDir',
+    'try {',
+    '  Get-ChildItem -LiteralPath $parent -Directory -Filter ($leaf + ".old-*") -ErrorAction SilentlyContinue | ForEach-Object {',
+    '    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue',
+    '    Log ("cleaned stale backup " + $_.Name)',
+    '  }',
+    '} catch { Log ("stale cleanup failed: " + $_.Exception.Message) }',
     '$backup = $OldDir + ".old-" + (Get-Date -Format "yyyyMMddHHmmss")',
     'try {',
-    '  Move-Item -LiteralPath $OldDir -Destination $backup -Force',
-    '  Log "moved old -> $backup"',
-    '  Move-Item -LiteralPath $NewDir -Destination $OldDir -Force',
-    '  Log "moved new -> $OldDir"',
+    '  if (Test-Path -LiteralPath $OldDir) {',
+    '    Move-Item -LiteralPath $OldDir -Destination $backup -Force',
+    '    Log "moved old -> $backup"',
+    '  }',
+    '  if (-not (Test-Path -LiteralPath $NewDir)) { throw "staged update missing: $NewDir" }',
+    '  Copy-Item -LiteralPath $NewDir -Destination $OldDir -Recurse -Force',
+    '  Log "copied new -> $OldDir"',
+    '  Remove-Item -LiteralPath $NewDir -Recurse -Force -ErrorAction SilentlyContinue',
     '  Start-Process -FilePath (Join-Path $OldDir $ExeName)',
     '  Log "started app"',
-    '  Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue',
-    '  Log "removed backup"',
+    '  if (Test-Path -LiteralPath $backup) {',
+    '    Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue',
+    '    Log "removed backup"',
+    '  }',
     '} catch {',
     '  Log ("failed: " + $_.Exception.Message)',
     '  try {',
-    '    if ((Test-Path -LiteralPath $backup) -and -not (Test-Path -LiteralPath $OldDir)) { Move-Item -LiteralPath $backup -Destination $OldDir -Force }',
+    '    if ((Test-Path -LiteralPath $backup) -and -not (Test-Path -LiteralPath $OldDir)) { Move-Item -LiteralPath $backup -Destination $OldDir -Force; Log "rolled back" }',
     '    if (Test-Path -LiteralPath $OldDir) { Start-Process -FilePath (Join-Path $OldDir $ExeName) }',
     '  } catch { Log ("rollback failed: " + $_.Exception.Message) }',
     '}',
@@ -244,9 +259,17 @@ function spawnInstaller({ appPid, oldDir, newDir, exeName, logFile }) {
   fs.mkdirSync(scriptDir, { recursive: true });
   const scriptPath = path.join(scriptDir, `apply-update-${Date.now()}.ps1`);
   fs.writeFileSync(scriptPath, helperScript(), 'utf8');
+  // Launch through `cmd /c start`: a directly spawned detached powershell.exe
+  // can be silently blocked (policy/AV) on some machines, which left updates
+  // half-applied with no log at all.
   const child = spawn(
-    'powershell.exe',
+    'cmd.exe',
     [
+      '/c',
+      'start',
+      '""',
+      '/b',
+      'powershell.exe',
       '-NoProfile',
       '-ExecutionPolicy',
       'Bypass',
@@ -267,6 +290,7 @@ function spawnInstaller({ appPid, oldDir, newDir, exeName, logFile }) {
     ],
     { detached: true, stdio: 'ignore', windowsHide: true }
   );
+  child.on('error', () => {});
   child.unref();
   return { script: scriptPath, logFile };
 }
@@ -286,6 +310,99 @@ async function install({ app, stagingDir, logDir } = {}) {
   return spawnInstaller({ appPid: process.pid, oldDir, newDir: appDir, exeName, logFile });
 }
 
+/* ---------- 下载状态持久化（跨重启记住“已下载待安装”） ---------- */
+
+function stateFile(userData) {
+  return path.join(userData, 'updates', 'update-state.json');
+}
+
+function readUpdateState(userData) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(stateFile(userData), 'utf8'));
+    return raw && typeof raw === 'object' ? raw : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeUpdateState(userData, state) {
+  const file = stateFile(userData);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const next = { ...state, attempts: Number(state.attempts) || 0, updatedAt: new Date().toISOString() };
+  fs.writeFileSync(file, JSON.stringify(next, null, 2), 'utf8');
+  return next;
+}
+
+function clearUpdateState(userData) {
+  try {
+    fs.rmSync(stateFile(userData), { force: true });
+  } catch (_) {
+    
+  }
+}
+
+function recordInstallAttempt(userData) {
+  const state = readUpdateState(userData);
+  if (!state) return null;
+  state.attempts = (Number(state.attempts) || 0) + 1;
+  return writeUpdateState(userData, state);
+}
+
+async function findPendingUpdate({ userData, currentVersion, exeCandidates } = {}) {
+  if (!userData) return null;
+  const state = readUpdateState(userData);
+  if (!state || !state.version || !state.stagingDir) return null;
+  if (compareVersions(state.version, currentVersion) <= 0) {
+    clearUpdateState(userData);
+    return null;
+  }
+  if (!fs.existsSync(state.stagingDir)) {
+    clearUpdateState(userData);
+    return null;
+  }
+  const appDir = await findAppDir(state.stagingDir, exeCandidates || undefined);
+  if (!appDir) {
+    clearUpdateState(userData);
+    return null;
+  }
+  return {
+    ...state,
+    appDir,
+    logFile: path.join(userData, 'updates', 'update.log'),
+  };
+}
+
+/* 读取某个安装目录里 app.asar 的 package.json 版本号（用于判断快捷方式是否过期） */
+function readPackagedVersion(exePath) {
+  let fd = null;
+  try {
+    const asar = path.join(path.dirname(exePath), 'resources', 'app.asar');
+    fd = fs.openSync(asar, 'r');
+    const head = Buffer.alloc(16);
+    fs.readSync(fd, head, 0, 16, 0);
+    const headerSize = head.readUInt32LE(4);
+    const jsonSize = head.readUInt32LE(12);
+    const json = Buffer.alloc(jsonSize);
+    fs.readSync(fd, json, 0, jsonSize, 16);
+    const header = JSON.parse(json.toString('utf8'));
+    const pkg = header.files && header.files['package.json'];
+    if (!pkg) return '';
+    const buf = Buffer.alloc(Number(pkg.size) || 0);
+    fs.readSync(fd, buf, 0, buf.length, 8 + headerSize + Number(pkg.offset));
+    return String(JSON.parse(buf.toString('utf8')).version || '');
+  } catch (_) {
+    return '';
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch (_) {
+        
+      }
+    }
+  }
+}
+
 module.exports = {
   REPO,
   API_URL,
@@ -302,4 +419,11 @@ module.exports = {
   findExeName,
   install,
   helperScript,
+  stateFile,
+  readUpdateState,
+  writeUpdateState,
+  clearUpdateState,
+  recordInstallAttempt,
+  findPendingUpdate,
+  readPackagedVersion,
 };

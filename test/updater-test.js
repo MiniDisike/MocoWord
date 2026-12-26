@@ -143,6 +143,31 @@ console.log('--- check with fake fetch ---');
   assert.ok(script.includes('Move-Item'));
   assert.ok(script.includes('Start-Process'));
   assert.ok(script.includes('$backup'));
+  assert.ok(script.includes('Copy-Item'), 'helper copies across volumes instead of Move-Item only');
+  assert.ok(script.includes('.old-'), 'helper cleans stale backups from failed attempts');
+  assert.ok(script.includes('AddMinutes(10)'), 'helper waits for the app to exit with a timeout');
+
+  console.log('--- pending update state persists across restarts ---');
+  const userData = path.join(dir, 'user-data');
+  const staging = root;
+  updater.writeUpdateState(userData, { version: '0.8.0', stagingDir: staging, sha256: sha, attempts: 0 });
+  let pending = await updater.findPendingUpdate({ userData, currentVersion: '0.7.2' });
+  assert.ok(pending, 'staged update should survive an app restart');
+  assert.strictEqual(pending.version, '0.8.0');
+  assert.strictEqual(pending.appDir, path.join(staging, 'MoCoWord-win32-x64'));
+  pending = updater.recordInstallAttempt(userData);
+  assert.strictEqual(pending.attempts, 1, 'install attempts are counted for retry limits');
+  assert.strictEqual(updater.recordInstallAttempt(null), null);
+
+  updater.writeUpdateState(userData, { version: '0.7.2', stagingDir: staging });
+  assert.strictEqual(await updater.findPendingUpdate({ userData, currentVersion: '0.7.2' }), null);
+  assert.strictEqual(updater.readUpdateState(userData), null, 'applied update state is cleared');
+
+  updater.writeUpdateState(userData, { version: '0.9.0', stagingDir: path.join(dir, 'missing') });
+  assert.strictEqual(await updater.findPendingUpdate({ userData, currentVersion: '0.7.2' }), null);
+  assert.strictEqual(updater.readUpdateState(userData), null, 'broken staging dir is cleared');
+
+  assert.strictEqual(updater.readPackagedVersion(path.join(dir, 'no', 'app.exe')), '');
 
   fs.rmSync(dir, { recursive: true, force: true });
   console.log('UPDATER TESTS PASSED');

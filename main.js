@@ -151,7 +151,7 @@ let dictionaryManager = null;
 let forceClose = false;
 let closeTimer = null;
 let namerShowHelp = false;
-let updateState = { info: null, stagingDir: '', busy: false };
+let updateState = { info: null, stagingDir: '', version: '', busy: false };
 let pendingUpdateNotice = null;
 
 
@@ -346,12 +346,73 @@ async function autoCheckUpdates() {
     const result = await updater.check({ currentVersion: app.getVersion(), fetchImpl: net.fetch });
     if (!result.ok || !result.available || !result.asset) return;
     updateState.info = result;
-    const notice = { version: result.latestVersion, pageUrl: result.pageUrl };
+    const pending = await updater.findPendingUpdate({
+      userData: app.getPath('userData'),
+      currentVersion: app.getVersion(),
+      exeCandidates: updateExeCandidates(),
+    });
+    const ready = !!pending && updater.compareVersions(pending.version, result.latestVersion) >= 0;
+    const notice = { version: result.latestVersion, pageUrl: result.pageUrl, ready };
     if (rendererReady) send('update:available', notice);
     else pendingUpdateNotice = notice;
-    logStartup('update-available', result.latestVersion);
+    logStartup('update-available', `${result.latestVersion} ready=${ready}`);
   } catch (err) {
     logStartup('update-check-error', err && err.message);
+  }
+}
+
+function updateExeCandidates() {
+  let currentExe = '';
+  try {
+    currentExe = path.basename(app.getPath('exe'));
+  } catch (_) {
+    
+  }
+  return [...new Set([currentExe, 'MoCoWord.exe', 'MocoWord.exe', '墨刻.exe'].filter(Boolean))];
+}
+
+async function pendingUpdateInfo() {
+  if (!app.isPackaged) return null;
+  try {
+    return await updater.findPendingUpdate({
+      userData: app.getPath('userData'),
+      currentVersion: app.getVersion(),
+      exeCandidates: updateExeCandidates(),
+    });
+  } catch (err) {
+    logStartup('update-state-error', err && err.message);
+    return null;
+  }
+}
+
+// 启动时若上次已下载好新版本但安装 helper没跑完（断电/被拦截等），自动补装一次，
+// 避免“下载了却一直提示检查更新”。
+async function maybeResumePendingUpdate() {
+  if (!app.isPackaged) return { resuming: false };
+  const pending = await pendingUpdateInfo();
+  if (!pending) return { resuming: false };
+  if (pending.attempts >= 2) {
+    logStartup('update-resume-limit', `${pending.version} attempts=${pending.attempts}`);
+    updater.clearUpdateState(app.getPath('userData'));
+    pendingUpdateNotice = { version: pending.version, pageUrl: '', ready: true, failed: true };
+    return { resuming: false, pending };
+  }
+  try {
+    updater.recordInstallAttempt(app.getPath('userData'));
+    const spawned = await updater.install({ app, stagingDir: pending.appDir });
+    logStartup('update-resume', `${pending.version} log=${spawned.logFile}`);
+    setTimeout(() => {
+      try {
+        app.quit();
+      } catch (_) {
+        
+      }
+    }, 400);
+    return { resuming: true, pending };
+  } catch (err) {
+    logStartup('update-resume-error', err && err.message);
+    updater.clearUpdateState(app.getPath('userData'));
+    return { resuming: false, pending };
   }
 }
 
@@ -887,6 +948,21 @@ app.whenReady().then(async () => {
   logStartup('recovery-ready', `device=${deviceBox ? deviceBox.kind : 'unavailable'}`);
   dictionaryManager = makeDictionaryManager(app.getPath('userData'));
   const initialSettings = await settingsStore.load();
+  // 首次启动（尚无 settings.json）按系统语言自动选择界面语言，用户手动切换后不再改动。
+  try {
+    const settingsFile = path.join(app.getPath('userData'), 'settings.json');
+    if (!fs.existsSync(settingsFile)) {
+      const systemTag = app.getLocale();
+      const detected = i18n.localeForSystem(systemTag);
+      logStartup('language-autodetect', `${systemTag} -> ${detected} (default ${initialSettings.language})`);
+      if (detected && detected !== initialSettings.language) {
+        initialSettings.language = detected;
+        await settingsStore.save(initialSettings);
+      }
+    }
+  } catch (err) {
+    logStartup('language-autodetect-error', err && err.message);
+  }
   namerShowHelp = initialSettings.namer?.showHelp === true;
   i18n.setLocale(initialSettings.language || 'zh-CN');
   fileAssociations
@@ -947,6 +1023,8 @@ app.whenReady().then(async () => {
       return new Response(String(err.message || err), { status: 404 });
     }
   });
+  const resume = await maybeResumePendingUpdate();
+  if (resume && resume.resuming) return;
   createWindow(initialSettings.theme);
   setTimeout(() => autoCheckUpdates().catch(() => {}), 3000);
   buildMenu();
@@ -1132,7 +1210,30 @@ wrap('workspace:rescan', async () => manager.rescanCurrent());
 wrap('update:check', async () => {
   const result = await updater.check({ currentVersion: app.getVersion(), fetchImpl: net.fetch });
   if (result.ok && result.available && result.asset) updateState.info = result;
+  if (result.ok) {
+    const pending = await pendingUpdateInfo();
+    if (pending) {
+      if (result.latestVersion && updater.compareVersions(pending.version, result.latestVersion) < 0) {
+        updater.clearUpdateState(app.getPath('userData'));
+      } else {
+        result.pending = { version: pending.version, attempts: Number(pending.attempts) || 0 };
+      }
+    }
+  }
   return result;
+});
+
+wrap('update:status', async () => {
+  const pending = await pendingUpdateInfo();
+  if (!pending) return { ok: true, ready: false };
+  updateState.stagingDir = pending.appDir;
+  updateState.version = pending.version;
+  return {
+    ok: true,
+    ready: true,
+    version: pending.version,
+    attempts: Number(pending.attempts) || 0,
+  };
 });
 
 wrap('update:download', async () => {
@@ -1160,6 +1261,13 @@ wrap('update:download', async () => {
     const extractDir = path.join(destDir, 'extracted');
     await updater.extract({ zipPath: downloaded.file, destDir: extractDir });
     updateState.stagingDir = extractDir;
+    updateState.version = info.latestVersion;
+    updater.writeUpdateState(app.getPath('userData'), {
+      version: info.latestVersion,
+      stagingDir: extractDir,
+      sha256: downloaded.sha256,
+      attempts: 0,
+    });
     send('update:progress', { phase: 'ready', received: 1, total: 1 });
     logStartup('update-downloaded', `${info.latestVersion} sha256=${downloaded.sha256}`);
     return { ok: true, ready: true, version: info.latestVersion };
@@ -1173,8 +1281,18 @@ wrap('update:download', async () => {
 
 wrap('update:install', async () => {
   if (!app.isPackaged) return { ok: false, error: 'dev-mode' };
+  if (updateState.installing) return { ok: false, error: 'busy' };
+  if (!updateState.stagingDir) {
+    const pending = await pendingUpdateInfo();
+    if (pending) {
+      updateState.stagingDir = pending.appDir;
+      updateState.version = pending.version;
+    }
+  }
   if (!updateState.stagingDir) return { ok: false, error: 'not-downloaded' };
+  updateState.installing = true;
   try {
+    updater.recordInstallAttempt(app.getPath('userData'));
     const spawned = await updater.install({ app, stagingDir: updateState.stagingDir });
     logStartup('update-install', spawned.logFile);
     setTimeout(() => {
@@ -1187,6 +1305,7 @@ wrap('update:install', async () => {
     }, 400);
     return { ok: true, restarting: true };
   } catch (err) {
+    updateState.installing = false;
     logStartup('update-install-error', err && err.message);
     return { ok: false, error: (err && err.message) || String(err) };
   }
