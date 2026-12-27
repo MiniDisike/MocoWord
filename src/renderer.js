@@ -17457,7 +17457,14 @@ async function changeMetaPath(nextPath) {
 
 function bindWelcomeEvents() {
   $('#welcome-open').addEventListener('click', openWorkspaceDialog);
-  $('#welcome-new-doc').addEventListener('click', openCreateDocumentModal);
+  $('#welcome-new-doc').addEventListener('click', async () => {
+    if (state.workspace) {
+      createUntitledTxt();
+      return;
+    }
+    await openWorkspaceDialog();
+    if (state.workspace) createUntitledTxt();
+  });
   $('#welcome-new').addEventListener('click', () => openCreateWorkspaceModal('normal'));
   $('#welcome-vault').addEventListener('click', () => openCreateWorkspaceModal('vault'));
   $('#welcome-restore').addEventListener('click', () => openBackupPanel());

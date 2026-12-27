@@ -44,6 +44,7 @@ test('render html and markdown', () => {
   ok(html.startsWith('<span style="color:#6a6f7a">It was in </span>'), 'html color span');
   ok(!html.includes('**'), 'html has no markdown markers');
   ok(layer.renderStyledMarkdown(text, ranges).includes('**the living'), 'markdown bold text');
+  ok(!layer.renderStyledMarkdown(text, ranges).includes('<span'), 'markdown has no html spans');
 });
 
 test('migrate legacy spans into styles and keep braces', () => {

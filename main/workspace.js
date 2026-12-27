@@ -1846,12 +1846,9 @@ class BaseWorkspace {
     const stem = path.basename(doc.path, path.extname(doc.path));
     const isTxt = /\.txt$/i.test(doc.path);
     const cleanPath = this.uniqueCopyPath(path.join(dir, `${stem}.txt`), doc.path);
-    const styledPath = path.join(dir, isTxt ? `${stem}-styled.html` : `${stem}-styled.md`);
+    const styledPath = path.join(dir, `${stem}-styled.md`);
     const clean = isTxt ? content : layer.markdownToPlainText(content);
-    const title = String(doc.title || stem).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-    const styled = isTxt
-      ? `<!doctype html>\n<meta charset="utf-8">\n<title>${title}</title>\n<pre style="white-space:pre-wrap;font:16px/1.6 system-ui,sans-serif;margin:32px">${layer.renderStyledHtml(content, styles, { pre: true })}</pre>\n`
-      : layer.renderStyledMarkdown(content, styles);
+    const styled = layer.renderStyledMarkdown(content, styles);
     const written = [];
     if (path.resolve(cleanPath) !== path.resolve(this.absoluteDocPath(doc.path))) {
       await atomicWriteFile(cleanPath, Buffer.from(clean, 'utf8'));

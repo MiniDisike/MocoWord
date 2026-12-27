@@ -311,20 +311,20 @@ function renderStyledHtml(text, ranges, options = {}) {
   return out.replace(/\r?\n/g, '<br>');
 }
 
+// Markdown 没有标准的文字颜色/下划线；这些只在资料库保留，副本只写 Markdown 支持的标记。
 function markdownWrapper(style) {
   const norm = normalizeStyle(style);
   const bold = norm['font-weight'] === 'bold';
   const italic = norm['font-style'] === 'italic';
   const strike = (norm['text-decoration'] || '').includes('line-through');
-  const underline = (norm['text-decoration'] || '').includes('underline');
-  const css = styleToCss(norm);
-  const mark = `${bold ? '**' : ''}${italic ? '*' : ''}${strike ? '~~' : ''}`;
-  const unmark = `${strike ? '~~' : ''}${italic ? '*' : ''}${bold ? '**' : ''}`;
-  if (css || underline) {
-    const styleAttr = css || 'text-decoration:underline';
-    return { open: `<span style="${styleAttr}">${mark}`, close: `${unmark}</span>`, plain: false };
-  }
-  return { open: mark, close: unmark, plain: mark === '' };
+  const highlight = Boolean(
+    norm['background-color'] &&
+    norm['background-color'] !== 'transparent' &&
+    norm['background-color'] !== 'rgba(0, 0, 0, 0)'
+  );
+  const open = `${bold ? '**' : ''}${italic ? '*' : ''}${strike ? '~~' : ''}${highlight ? '==' : ''}`;
+  const close = `${highlight ? '==' : ''}${strike ? '~~' : ''}${italic ? '*' : ''}${bold ? '**' : ''}`;
+  return { open, close, plain: open === '' };
 }
 
 function renderStyledMarkdown(text, ranges) {

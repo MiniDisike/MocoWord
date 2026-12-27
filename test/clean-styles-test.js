@@ -77,13 +77,23 @@ async function main() {
   const cleanCopy = await fsp.readFile(copy.cleanPath, 'utf8');
   const styledCopy = await fsp.readFile(copy.styledPath, 'utf8');
   assert(!cleanCopy.includes('**'), 'clean md copy has no bold markers');
-  assert(styledCopy.includes('<span style="color:#c8402f">'), 'styled md copy keeps color');
+  assert(!styledCopy.includes('<span'), 'styled md copy has no html spans');
+  assert(styledCopy.includes('**bold**'), 'styled md copy keeps markdown emphasis');
   assert(cleanCopy.includes('Title'), 'clean copy keeps text');
 
-  const txtCopy = await ws.saveStyledCopy(doc.id, { content: 'Hello world.\n', styles });
+  const txtCopy = await ws.saveStyledCopy(doc.id, {
+    content: 'Hello brave world.\n',
+    styles: [
+      { id: 's1', from: 0, to: 5, style: { color: '#6a6f7a' } },
+      { id: 's2', from: 6, to: 11, style: { 'font-weight': 'bold' } },
+    ],
+  });
   assert(!txtCopy.error, `txt styled copy: ${txtCopy.error || 'ok'}`);
-  const html = await fsp.readFile(txtCopy.styledPath, 'utf8');
-  assert(html.includes('<span style="color:#6a6f7a">Hello</span>'), 'txt styled copy has color');
+  assert(txtCopy.styledPath.endsWith('.md'), 'txt styled copy should be markdown');
+  const txtMd = await fsp.readFile(txtCopy.styledPath, 'utf8');
+  assert(!txtMd.includes('<span') && !txtMd.includes('<!doctype html>'), 'txt styled copy must not be html');
+  assert(txtMd.includes('**brave**'), 'txt styled copy keeps bold markdown');
+  assert(txtMd.includes('Hello ') && txtMd.includes('world.'), 'txt styled copy keeps text');
 
   await fsp.writeFile(path.join(ws.root, 'article.txt'), 'existing\n', 'utf8');
   const copy2 = await ws.saveStyledCopy(mdDoc.id, {

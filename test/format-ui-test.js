@@ -391,6 +391,9 @@ const READ_STYLES = "window.activeTab() ? window.activeTab().styles : []";
     await sleep(400);
     await app.evaluate(`document.querySelector('button[data-inspector="associations"]')?.click()`);
     await sleep(300);
+    const dualTxtLabel = await app.evaluate(`document.querySelector('#dual-txt')?.closest('label')?.textContent || ''`);
+    assert(/MD 排版/.test(dualTxtLabel), 'txt 外观副本应改为 MD 排版');
+    assert(!/HTML/.test(dualTxtLabel), 'txt 外观副本不应写 HTML');
     await app.evaluate(`(() => {
       const el = document.querySelector('#dual-md');
       el.checked = true;
@@ -417,7 +420,8 @@ const READ_STYLES = "window.activeTab() ? window.activeTab().styles : []";
     const styledCopy = await fsp.readFile(styledPath, 'utf8');
     assert(!cleanCopy.includes('<span'), 'dual clean txt has no spans');
     assert(!cleanCopy.includes('**'), 'dual clean txt has no markdown emphasis');
-    assert(styledCopy.includes('<span') || styledCopy.includes('**'), 'dual styled md keeps formatting');
+    assert(!styledCopy.includes('<span'), 'dual styled md has no html spans');
+    assert(styledCopy.includes('**'), 'dual styled md keeps formatting');
 
     console.log('--- 新建 txt：自动命名、无命名弹窗 ---');
     await app.click('#btn-new-doc');
