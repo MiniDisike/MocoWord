@@ -1,7 +1,8 @@
 'use strict';
 
 
-const fsp = require('fs').promises;
+const fs = require('fs');
+const fsp = fs.promises;
 const os = require('os');
 const path = require('path');
 const assert = require('assert');
@@ -174,6 +175,7 @@ async function removeDirWithRetry(dir) {
 }
 
 const READ = "window.activeTab() ? window.activeTab().content : ''";
+const READ_STYLES = "window.activeTab() ? window.activeTab().styles : []";
 
 (async () => {
   const base = tmpDir('workspace');
@@ -251,7 +253,12 @@ const READ = "window.activeTab() ? window.activeTab().content : ''";
     const near = await app.evaluate("[...document.querySelectorAll('.cm-line')].map((el) => el.textContent)");
     assert(near[0].includes('**'), `光标接触标记时显示：${JSON.stringify(near)}`);
 
-    console.log('--- 粗体 / 颜色 / 对齐 / 清除 ---');
+    console.log('--- 粗体 / 颜色 / 对齐 / 清除（样式进资料库，正文不写标记） ---');
+    let content = '';
+    const readStyles = async () => app.evaluate(READ_STYLES);
+    const styleHas = (styles, prop, value) =>
+      styles.some((range) => range.style && range.style[prop] === value);
+
     const selectQuote = async () => {
       await app.evaluate(`(() => {
         const content = window.activeTab().content;
@@ -260,15 +267,18 @@ const READ = "window.activeTab() ? window.activeTab().content : ''";
         state.editor.setSelection(from, from + 2);
       })()`);
     };
+
     await selectQuote();
     await app.click('#fmt-bold');
     await sleep(300);
-    let content = await app.evaluate(READ);
-    assert(!content.split('\n')[0].includes('**'), `点击粗体应从已有粗体中移除：${content}`);
+    content = await app.evaluate(READ);
+    let styles = await readStyles();
+    assert(content.includes('**粗体**'), '正文保留原有 Markdown 标记');
+    assert(styleHas(styles, 'font-weight', 'bold'), '点击粗体写入资料库样式');
     await app.click('#fmt-bold');
     await sleep(300);
-    content = await app.evaluate(READ);
-    assert(content.includes('**粗体**'), `再次点击恢复粗体：${content}`);
+    styles = await readStyles();
+    assert(!styleHas(styles, 'font-weight', 'bold'), '再次点击移除粗体样式');
 
     await selectQuote();
     await app.click('#fmt-color');
@@ -276,14 +286,18 @@ const READ = "window.activeTab() ? window.activeTab().content : ''";
     await app.click('#fmt-popover .fmt-swatch');
     await sleep(300);
     content = await app.evaluate(READ);
-    assert(/<span style="color:#[0-9a-f]{6}">/.test(content) && content.includes('粗体'), `颜色命令：${content}`);
+    assert(!content.includes('style="color:'), `颜色不写入正文：${content}`);
+    styles = await readStyles();
+    assert(styles.some((range) => range.style && range.style.color), '颜色写入资料库样式');
 
     await app.click('#fmt-align');
     await app.waitFor("!document.querySelector('#fmt-popover').hidden", 3000, '对齐弹层');
     await app.click('#fmt-popover .fmt-align-item[data-align="center"]');
     await sleep(300);
     content = await app.evaluate(READ);
-    assert(content.includes('display:block;text-align:center'), `居中对齐：${content}`);
+    assert(!content.includes('text-align'), `居中对齐不写入正文：${content}`);
+    styles = await readStyles();
+    assert(styles.some((range) => range.style && range.style['text-align'] === 'center'), '对齐写入资料库样式');
 
     await app.evaluate(`(() => {
       const font = document.querySelector('#fmt-font');
@@ -295,7 +309,9 @@ const READ = "window.activeTab() ? window.activeTab().content : ''";
     })()`);
     await sleep(350);
     content = await app.evaluate(READ);
-    assert(content.includes('font-family') && content.includes('font-size:19px'), `字体/字号命令：${content}`);
+    assert(!content.includes('font-family') && !content.includes('font-size:19px'), `字体/字号不写入正文：${content}`);
+    styles = await readStyles();
+    assert(styles.some((range) => range.style && range.style['font-size'] === '19px'), '字号写入资料库样式');
 
     await app.click('#btn-format-toggle');
     assert(await app.evaluate("document.querySelector('#format-tools').hidden"), '格式工具栏可折叠');
@@ -306,7 +322,9 @@ const READ = "window.activeTab() ? window.activeTab().content : ''";
     await app.click('#fmt-clear');
     await sleep(300);
     content = await app.evaluate(READ);
-    assert(!content.split('\n')[0].includes('<span') && !content.split('\n')[0].includes('text-align') && !content.split('\n')[0].includes('**'), `清除格式：${content}`);
+    styles = await readStyles();
+    assert(!styles.some((range) => range.style && (range.style.color || range.style['font-weight'] || range.style['text-align'] || range.style['font-size'])), '清除资料库样式');
+    assert(content.includes('粗体'), '正文文本保留');
 
     console.log('--- 右键菜单：剪切 / 复制 / 粘贴 / 全选 ---');
     const openEditorMenu = async () => {
@@ -354,6 +372,99 @@ const READ = "window.activeTab() ? window.activeTab().content : ''";
     await sleep(300);
     const sel = await app.evaluate('state.editor.getSelection()');
     assert(sel.from === 0 && sel.to === (await app.evaluate('state.editor.getDocLength()')), '全选覆盖全文');
+
+    console.log('--- 保存外观副本（打开方式面板） ---');
+    const chapter = Object.values(ws.manifest.docs).find((item) => /格式章\.md$/i.test(item.path));
+    assert(chapter, '格式章 exists');
+    await app.evaluate(`(() => {
+      const nl = String.fromCharCode(10);
+      state.editor.setDoc('# Title' + nl + nl + '**bold** text.' + nl);
+      state.editor.setStyles([]);
+      const from = window.activeTab().content.indexOf('bold');
+      state.editor.setSelection(from, from + 4);
+      return true;
+    })()`);
+    await sleep(300);
+    await app.click('#fmt-color');
+    await app.waitFor("!document.querySelector('#fmt-popover').hidden", 3000, '颜色弹层');
+    await app.click('#fmt-popover .fmt-swatch');
+    await sleep(400);
+    await app.evaluate(`document.querySelector('button[data-inspector="associations"]')?.click()`);
+    await sleep(300);
+    await app.evaluate(`(() => {
+      const el = document.querySelector('#dual-md');
+      el.checked = true;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    await sleep(200);
+    await app.evaluate(`(() => {
+      state.editor.setSelection(0);
+      state.editor.insertText(' ');
+      return true;
+    })()`);
+    await app.evaluate(`(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
+      return true;
+    })()`);
+    await sleep(1500);
+    const stem = chapter.path.replace(/\.md$/i, '');
+    const cleanPath = path.join(ws.root, ...`${stem}.txt`.split('/'));
+    const styledPath = path.join(ws.root, ...`${stem}-styled.md`.split('/'));
+    assert(fs.existsSync(cleanPath), `clean txt copy exists: ${cleanPath}`);
+    assert(fs.existsSync(styledPath), `styled md copy exists: ${styledPath}`);
+    const cleanCopy = await fsp.readFile(cleanPath, 'utf8');
+    const styledCopy = await fsp.readFile(styledPath, 'utf8');
+    assert(!cleanCopy.includes('<span'), 'dual clean txt has no spans');
+    assert(!cleanCopy.includes('**'), 'dual clean txt has no markdown emphasis');
+    assert(styledCopy.includes('<span') || styledCopy.includes('**'), 'dual styled md keeps formatting');
+
+    console.log('--- 新建 txt：自动命名、无命名弹窗 ---');
+    await app.click('#btn-new-doc');
+    await app.waitFor(
+      "window.activeTab() && /无标题\\.txt$/.test(window.activeTab().meta.path || '')",
+      8000,
+      '新建 txt'
+    );
+    assert.strictEqual(
+      await app.evaluate(`!!document.querySelector('input[placeholder="例如：第三章 雪夜"]')`),
+      false,
+      '新建文件不应弹出命名弹窗'
+    );
+    const firstTxt = await app.evaluate('window.activeTab()');
+    assert.strictEqual(firstTxt.content, '', '新建 txt 应为空正文');
+    assert.match(firstTxt.meta.path, /无标题\.txt$/, '新建 txt 应自动命名');
+    assert(!/\.md$/.test(firstTxt.meta.path), '新建文件默认应为 txt');
+
+    await app.evaluate('(async () => { for (const tab of [...state.tabs]) await closeTab(tab.docId); return true; })()');
+    await sleep(300);
+    await app.waitFor("!!document.querySelector('#btn-empty-new') && document.querySelector('#btn-empty-new').offsetParent !== null", 3000, '空区域');
+    await app.click('#btn-empty-new');
+    await app.waitFor(
+      "window.activeTab() && /无标题[^/]*\\.txt$/.test(window.activeTab().meta.path || '')",
+      8000,
+      '空区域新建 txt'
+    );
+    const secondTxt = await app.evaluate('window.activeTab()');
+    assert.strictEqual(secondTxt.content, '', '空区域新建 txt 应为空正文');
+    assert.notStrictEqual(secondTxt.meta.path, firstTxt.meta.path, '同名应自动编号');
+    assert.match(secondTxt.meta.path, /\.txt$/, '空区域新建文件默认应为 txt');
+
+    const targetId = secondTxt.docId;
+    await app.evaluate(`closeTab(${JSON.stringify(targetId)})`);
+    await sleep(200);
+    await app.click('#side-tabs .side-tab[data-side="files"]');
+    await sleep(300);
+    const progress = await app.evaluate(`(async () => {
+      const row = document.querySelector('.tree-row[data-doc-id="${targetId}"]');
+      if (!row) return { ok: false, reason: 'row missing' };
+      const promise = openDocTracked(${JSON.stringify(targetId)});
+      const immediate = !!row.querySelector('.tree-progress');
+      await promise;
+      return { ok: immediate && !row.querySelector('.tree-progress'), active: window.activeTab()?.docId };
+    })()`);
+    assert(progress.ok, `点击文件后应在文件名下方显示并移除进度条：${JSON.stringify(progress)}`);
+    assert.strictEqual(progress.active, targetId, '文件应正常打开');
 
     assert.deepStrictEqual(app.errors, [], `渲染层异常：${app.errors.join('\n')}`);
     console.log('FORMAT UI TESTS PASSED');

@@ -107,6 +107,8 @@ contextBridge.exposeInMainWorld('ink', {
 
   readDoc: (docId) => invoke('doc:read', docId),
   writeDoc: (payload) => invoke('doc:write', payload),
+  touchDocMeta: (docId, content, meta) => invoke('doc:touch-meta', { docId, content, meta }),
+  saveStyledCopy: (payload) => invoke('doc:save-styled-copy', payload),
   createDoc: (payload) => invoke('doc:create', payload),
   createFolder: (payload) => invoke('doc:create-folder', payload),
   createVolume: (payload) => invoke('doc:create-volume', payload),

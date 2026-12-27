@@ -1703,7 +1703,9 @@ wrap('workspace:set-author', async (author) => {
 });
 
 wrap('doc:read', async (docId) => manager.require().readDoc(docId));
+wrap('doc:touch-meta', async (payload) => manager.require().touchDocMeta(payload.docId, payload.content, payload.meta || {}));
 wrap('doc:write', async (payload) => manager.require().writeDoc(payload));
+wrap('doc:save-styled-copy', async (payload) => manager.require().saveStyledCopy(payload.docId, payload));
 wrap('doc:external', async (docId) => manager.getExternalDoc(docId));
 wrap('doc:adopt-external', async (docId) => manager.adoptExternalDoc(docId));
 wrap('doc:save-copy', async (payload = {}) => {

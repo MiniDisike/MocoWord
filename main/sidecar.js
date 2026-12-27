@@ -152,7 +152,7 @@ function contextAfter(text, pos, max) {
   return text.slice(pos, to);
 }
 
-function buildPayload(docId, cleanText, markers) {
+function buildPayload(docId, cleanText, markers, styles) {
   const clean = toText(cleanText);
   const items = [];
   for (const marker of Array.isArray(markers) ? markers : []) {
@@ -177,6 +177,7 @@ function buildPayload(docId, cleanText, markers) {
     docId: toText(docId),
     updatedAt: new Date().toISOString(),
     markers: items,
+    styles: Array.isArray(styles) ? styles : [],
   };
 }
 
@@ -355,7 +356,7 @@ function applyToText(text, payload, options = {}) {
     cursor = pos + (event.replaceLength || 0);
   }
   out += clean.slice(cursor);
-  return { content: out, unplaced, relocated, placed: events.length };
+  return { content: out, unplaced, relocated, placed: events.length, styles: payload?.styles || [] };
 }
 
 function summarizeUnplaced(list) {

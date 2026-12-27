@@ -74,7 +74,7 @@
             <span class="ws-kicker">工作区</span>
             <strong id="sidebar-workspace">未打开</strong>
           </div>
-          <button id="btn-new-doc" class="icon-btn accent-btn" title="新建文档（Ctrl+N）" aria-label="新建文档">
+          <button id="btn-new-doc" class="icon-btn accent-btn" title="新建 txt（Ctrl+N）" aria-label="新建 txt">
             <svg class="icon"><use href="#i-plus"></use></svg>
           </button>
         </div>
@@ -235,7 +235,8 @@
             <span class="brand-wordmark empty-wordmark no-i18n" title="MoCoWord">MOCOWORD</span>
             <h2>把故事写进安静里</h2>
             <p>从左侧选择一篇文档，或新建一篇。</p>
-            <button id="btn-empty-new" class="primary-btn">新建文档</button>
+            <button id="btn-empty-new" class="primary-btn">新建 txt</button>
+            <button id="btn-empty-chapter" class="ghost-btn">新建章节</button>
           </div>
           <div id="vault-lock-screen" class="lock-screen" hidden>
             <div class="lock-card">
@@ -587,6 +588,13 @@
                 <button id="btn-reset-meta-path" class="mini-btn" type="button">默认</button>
               </div>
               <div class="form-hint">用“打开方式”打开 txt / md 等文件时，配套资料集中保存在这里，不在你的文档文件夹里生成 .inkwell。修改位置会自动迁移已有资料。</div>
+            </div>
+
+            <div class="setting-block">
+              <label class="setting-label">保存外观副本</label>
+              <label class="switch-row"><span>纯文本 .txt 另存 HTML 外观</span><input id="dual-txt" type="checkbox"></label>
+              <label class="switch-row"><span>Markdown .md 另存 MD 排版</span><input id="dual-md" type="checkbox"></label>
+              <div class="form-hint">勾选后，保存时除了干净原文，再生成一份保留排版的副本（.txt 生成 .html，.md 生成 -styled.md）。不勾选时只保存干净原文，排版只放在资料库。</div>
             </div>
 
             <button id="btn-open-default-apps" class="wide-btn" type="button">打开 Windows 默认应用设置</button>

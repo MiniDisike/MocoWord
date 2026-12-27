@@ -31,6 +31,8 @@ import { tags } from '@lezer/highlight';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { createRichHiding, createQuoteHighlight, richRefreshEffect } from './format/decorations.js';
 import { createFormatCommands } from './format/commands.js';
+import { createStyleField } from './style-layer.js';
+import * as styleLayerApi from '../../shared/style-layer.js';
 
 const refreshEffect = StateEffect.define();
 const refreshImagesEffect = StateEffect.define();
@@ -1294,6 +1296,7 @@ export function createInkEditor({
   parent,
   content = '',
   rules = [],
+  initialStyles = [],
   onChange,
   onCursor,
   onContextMenu,
@@ -1305,6 +1308,7 @@ export function createInkEditor({
   onDropFiles,
   onPasteFiles,
   onFormatState,
+  onStylesChange,
   onOpenMention,
   getMentionNotes,
   pickMentionUrl,
@@ -1651,6 +1655,23 @@ export function createInkEditor({
   const quoteHighlight = createQuoteHighlight(symbolsRef);
   const mention = mentionExtension(onOpenMention, symbolsRef);
   const formatCommands = createFormatCommands({ getView: () => view });
+  const richApi = () => (typeof window !== 'undefined' ? window.InkRichText : null);
+  const currentRange = () => {
+    const sel = view.state.selection.main;
+    if (sel.from !== sel.to) return {from: sel.from, to: sel.to};
+    const line = view.state.doc.lineAt(sel.head);
+    const word = richApi()?.findWordAt(line.text, sel.head - line.from);
+    return word ? {from: line.from + word.from, to: line.from + word.to} : {from: sel.head, to: sel.head};
+  };
+  const styleRange = (fn) => {
+    const range = currentRange();
+    return fn(range.from, range.to);
+  };
+  const styleField = createStyleField(initialStyles, {
+    onChange: (styles) => {
+      if (typeof onStylesChange === 'function') onStylesChange(styles);
+    },
+  });
   const flashField = StateField.define({
     create: () => Decoration.none,
     update(value, transaction) {
@@ -1678,6 +1699,7 @@ export function createInkEditor({
     ...mention.extensions,
     imageDecorationsField({ resolveImage, onImageClick, docPathRef }),
     ...annotation.extensions,
+    ...styleField.extensions,
     flashField,
     annotationTransactionFilter(annotation.field),
     annotationEditFilter(annotation.field),
@@ -1839,35 +1861,37 @@ export function createInkEditor({
       {
         key: 'Mod-b',
         run: () => {
-          formatCommands.toggleInline('strong');
+          styleRange((from, to) => styleField.toggle(view, from, to, 'font-weight', 'bold'));
           return true;
         },
       },
       {
         key: 'Mod-i',
         run: () => {
-          formatCommands.toggleInline('em');
+          styleRange((from, to) => styleField.toggle(view, from, to, 'font-style', 'italic'));
           return true;
         },
       },
       {
         key: 'Mod-u',
         run: () => {
-          formatCommands.setSpanStyle('text-decoration', 'underline');
+          styleRange((from, to) => styleField.toggle(view, from, to, 'text-decoration', 'underline'));
           return true;
         },
       },
       {
         key: 'Mod-Shift-x',
         run: () => {
-          formatCommands.toggleInline('strike');
+          styleRange((from, to) => styleField.toggle(view, from, to, 'text-decoration', 'line-through'));
           return true;
         },
       },
       {
         key: 'Mod-e',
         run: () => {
-          formatCommands.toggleInline('code');
+          styleRange((from, to) =>
+            styleField.apply(view, from, to, {'font-family': "Consolas,'Cascadia Mono',monospace"})
+          );
           return true;
         },
       },
@@ -1905,7 +1929,20 @@ export function createInkEditor({
       }
       if (onFormatState && (update.selectionSet || update.docChanged)) {
         try {
-          onFormatState(formatCommands.getState());
+          const sel = update.state.selection.main;
+          const style = styleField.styleAt(view, Math.min(sel.from, sel.to), Math.max(sel.from, sel.to));
+          const base = formatCommands.getState();
+          onFormatState({
+            ...base,
+            color: style.color || base.color,
+            background: style['background-color'] || base.background,
+            fontFamily: style['font-family'] || base.fontFamily,
+            fontSize: style['font-size'] || base.fontSize,
+            underline: style['text-decoration'] ? true : base.underline,
+            strong: style['font-weight'] === 'bold' ? true : base.strong,
+            em: style['font-style'] === 'italic' ? true : base.em,
+            strike: (style['text-decoration'] || '').includes('line-through') ? true : base.strike,
+          });
         } catch (_) {
           
         }
@@ -2047,11 +2084,50 @@ export function createInkEditor({
     clearFormat() {
       formatCommands.clearFormat();
     },
+    getStyles() {
+      return styleField.getStyles(view);
+    },
+    setStyles(styles) {
+      styleField.setStyles(view, styles);
+    },
+    applyStyle(from, to, style) {
+      return styleField.apply(view, from, to, style);
+    },
+    toggleStyle(from, to, prop, value) {
+      return styleField.toggle(view, from, to, prop, value);
+    },
+    clearStyle(from, to, props) {
+      return styleField.clear(view, from, to, props);
+    },
     setAlign(value) {
-      formatCommands.setAlign(value);
+      const align = ['left', 'center', 'right', 'justify'].includes(value) ? value : '';
+      const sel = view.state.selection.main;
+      const from = view.state.doc.lineAt(sel.from).from;
+      const to = view.state.doc.lineAt(sel.head).to;
+      if (align) styleField.apply(view, from, to, {'text-align': align});
+      else styleField.clearStyle(view, from, to, ['text-align']);
+    },
+    styleAt(from, to) {
+      return styleField.styleAt(view, from, to);
+    },
+    getWordRange() {
+      return currentRange();
     },
     getFormatState() {
-      return formatCommands.getState();
+      const sel = view.state.selection.main;
+      const style = styleField.styleAt(view, Math.min(sel.from, sel.to), Math.max(sel.from, sel.to));
+      const base = formatCommands.getState();
+      return {
+        ...base,
+        color: style.color || base.color,
+        background: style['background-color'] || base.background,
+        fontFamily: style['font-family'] || base.fontFamily,
+        fontSize: style['font-size'] || base.fontSize,
+        underline: style['text-decoration'] ? true : base.underline,
+        strong: style['font-weight'] === 'bold' ? true : base.strong,
+        em: style['font-style'] === 'italic' ? true : base.em,
+        strike: (style['text-decoration'] || '').includes('line-through') ? true : base.strike,
+      };
     },
     setActiveAnnotation(id) {
       const next = id ? String(id) : null;
@@ -2319,3 +2395,4 @@ export function createInkEditor({
 }
 
 window.createInkEditor = createInkEditor;
+if (typeof window !== 'undefined') window.InkStyleLayer = styleLayerApi;

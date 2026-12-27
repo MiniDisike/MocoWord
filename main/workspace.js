@@ -529,7 +529,7 @@ class BaseWorkspace {
     }
     if (!old.payload || !old.payload.markers.length) {
       this._sidecarPending.delete(doc.id);
-      return { content, warnings: [] };
+      return { content, styles: old.payload?.styles || [], warnings: [] };
     }
     if (old.payload.docId && old.payload.docId !== doc.id) {
       const pending = new Map();
@@ -539,6 +539,7 @@ class BaseWorkspace {
       this._sidecarPending.set(doc.id, pending);
       return {
         content,
+        styles: old.payload.styles || [],
         warnings: [{ code: 'sidecar-foreign', count: old.payload.markers.length }],
       };
     }
@@ -554,12 +555,13 @@ class BaseWorkspace {
         markers: sidecar.summarizeUnplaced(result.unplaced),
       });
     }
-    return { content: result.content, warnings };
+    return { content: result.content, styles: old.payload.styles || [], warnings };
   }
 
-  async prepareSidecarForWrite(doc, content) {
+  async prepareSidecarForWrite(doc, content, styles) {
     const split = sidecar.splitContent(content);
     const old = await this.readSidecarPayload(doc);
+    const nextStyles = Array.isArray(styles) ? styles : old.payload?.styles || [];
     const pending = this._sidecarPending.get(doc.id) || new Map();
     const nextPending = new Map();
     const keys = new Set(split.markers.map((marker) => sidecar.markerKey(marker)));
@@ -573,10 +575,10 @@ class BaseWorkspace {
       nextPending.set(key, marker);
     }
     this._sidecarPending.set(doc.id, nextPending);
-    const payload = sidecar.buildPayload(doc.id, split.clean, [...split.markers, ...carried]);
+    const payload = sidecar.buildPayload(doc.id, split.clean, [...split.markers, ...carried], nextStyles);
     return {
       content: split.clean,
-      payload: payload.markers.length ? payload : null,
+      payload: payload.markers.length || payload.styles.length ? payload : null,
       previousRaw: old.raw,
       previousError: old.error,
     };
@@ -585,12 +587,12 @@ class BaseWorkspace {
   async readDocFile(doc) {
     const data = await this.readDocFileRaw(doc);
     const applied = await this.applySidecarOnRead(doc, data.content);
-    return { ...data, content: applied.content, sidecarWarnings: applied.warnings };
+    return { ...data, content: applied.content, styles: applied.styles, sidecarWarnings: applied.warnings };
   }
 
   async writeDocFile(doc, content, options = {}) {
     this.ensureWritable();
-    const prepared = await this.prepareSidecarForWrite(doc, content);
+    const prepared = await this.prepareSidecarForWrite(doc, content, options.styles);
     if (prepared.previousError && prepared.previousRaw !== null) {
       try {
         await fsp.mkdir(this.sidecarDir(), { recursive: true });
@@ -1272,15 +1274,14 @@ class BaseWorkspace {
       createdAt: nowIso(),
       updatedAt: nowIso(),
       wordCount: countWords(content || ''),
-      lastAutoVersionAt: 0,
+              indexed: true,
+              lastAutoVersionAt: 0,
     };
     const initial =
       content === undefined || content === null
-        ? type === 'research'
-          ? `# ${stripExt(safeName)}\n\n`
-          : type === 'note'
-            ? `# ${stripExt(safeName)}\n\n`
-            : `# ${stripExt(safeName)}\n\n`
+        ? /\.txt$/i.test(safeName)
+          ? ''
+          : `# ${stripExt(safeName)}\n\n`
         : content;
     await this.writeDocFile(doc, initial, { encoding: 'utf8', eol: '\n', bom: false });
     this.manifest.docs[doc.id] = doc;
@@ -1739,6 +1740,7 @@ class BaseWorkspace {
       encoding: data.encoding || 'utf8',
       eol: data.eol || '\n',
       bom: data.bom === true,
+      styles: Array.isArray(data.styles) ? data.styles : [],
     };
     this._cache.set(docId, payload);
     return {
@@ -1758,7 +1760,28 @@ class BaseWorkspace {
       volumeId: doc.volumeId || null,
       wordCount: doc.wordCount || 0,
       updatedAt: doc.updatedAt,
+      indexed: doc.indexed !== false,
     };
+  }
+
+  async touchDocMeta(docId, content, meta = {}) {
+    const doc = this.manifest.docs[docId];
+    if (!doc) return null;
+    const title = deriveTitle(content, posixBasename(doc.path));
+    if (title) doc.title = title;
+    doc.wordCount = countWords(content);
+    doc.updatedAt = nowIso();
+    doc.indexed = true;
+    if (meta.encoding) doc.encoding = meta.encoding;
+    if (meta.eol) doc.eol = meta.eol;
+    if (meta.bom !== undefined) doc.bom = meta.bom === true;
+    if (doc.type === 'research' || doc.type === 'note') {
+      const note = this.manifest.notes.find((item) => item.docId === doc.id);
+      if (note && title) note.title = title;
+    }
+    this.touchManifest();
+    await this.saveManifest();
+    return this.publicDoc(doc);
   }
 
   async writeDoc({
@@ -1769,6 +1792,7 @@ class BaseWorkspace {
     bom = false,
     baseHash = null,
     force = false,
+    styles = null,
   }) {
     this.ensureWritable();
     const doc = this.manifest.docs[docId];
@@ -1791,7 +1815,7 @@ class BaseWorkspace {
         throw err;
       }
     }
-    await this.writeDocFile(doc, content, { encoding, eol, bom });
+    await this.writeDocFile(doc, content, { encoding, eol, bom, styles });
     doc.encoding = encoding;
     doc.eol = eol;
     doc.bom = bom;
@@ -1805,11 +1829,55 @@ class BaseWorkspace {
         if (note) note.title = nextTitle;
       }
     }
-    this._cache.set(docId, { content, encoding, eol, bom });
+    this._cache.set(docId, { content, encoding, eol, bom, styles: Array.isArray(styles) ? styles : [] });
     await this.maybeAutoVersion(doc, content);
     this.touchManifest();
     await this.saveManifest();
     return { doc: this.publicDoc(doc), content, hash: hashText(content) };
+  }
+
+  async saveStyledCopy(docId, payload = {}) {
+    const doc = this.manifest.docs[docId];
+    if (!doc) throw new Error('文档不存在');
+    const content = String(payload.content === undefined || payload.content === null ? '' : payload.content);
+    const styles = Array.isArray(payload.styles) ? payload.styles : [];
+    const layer = require('../shared/style-layer');
+    const dir = path.join(this.root, ...path.posix.dirname(doc.path).split('/').filter(Boolean));
+    const stem = path.basename(doc.path, path.extname(doc.path));
+    const isTxt = /\.txt$/i.test(doc.path);
+    const cleanPath = this.uniqueCopyPath(path.join(dir, `${stem}.txt`), doc.path);
+    const styledPath = path.join(dir, isTxt ? `${stem}-styled.html` : `${stem}-styled.md`);
+    const clean = isTxt ? content : layer.markdownToPlainText(content);
+    const title = String(doc.title || stem).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const styled = isTxt
+      ? `<!doctype html>\n<meta charset="utf-8">\n<title>${title}</title>\n<pre style="white-space:pre-wrap;font:16px/1.6 system-ui,sans-serif;margin:32px">${layer.renderStyledHtml(content, styles, { pre: true })}</pre>\n`
+      : layer.renderStyledMarkdown(content, styles);
+    const written = [];
+    if (path.resolve(cleanPath) !== path.resolve(this.absoluteDocPath(doc.path))) {
+      await atomicWriteFile(cleanPath, Buffer.from(clean, 'utf8'));
+      written.push(cleanPath);
+    }
+    await atomicWriteFile(styledPath, Buffer.from(styled, 'utf8'));
+    written.push(styledPath);
+    return { cleanPath, styledPath, written };
+  }
+
+  absoluteDocPath(relPath) {
+    return path.join(this.root, ...String(relPath).split('/'));
+  }
+
+  uniqueCopyPath(target, excludePath) {
+    if (!fs.existsSync(target)) return target;
+    if (excludePath && path.resolve(target) === path.resolve(excludePath)) return target;
+    const ext = path.extname(target);
+    const base = path.basename(target, ext);
+    let n = 2;
+    let candidate = target;
+    while (fs.existsSync(candidate)) {
+      candidate = path.join(path.dirname(target), `${base} (${n})${ext}`);
+      n += 1;
+    }
+    return candidate;
   }
 
   async maybeAutoVersion(doc, content) {
@@ -4851,16 +4919,38 @@ class NormalWorkspace extends BaseWorkspace {
         createdAt: nowIso(),
         updatedAt: nowIso(),
         wordCount: 0,
+        indexed: false,
         lastAutoVersionAt: 0,
       };
       doc.path = filePath;
       doc.type = type;
       if (!doc.title) doc.title = deriveTitle('', posixBasename(filePath));
+      if (existing && doc.indexed === undefined) doc.indexed = true;
       if (type === 'chapter') {
         const volume = this.ensureVolumeForPath(filePath);
         doc.volumeId = volume.id;
       }
       nextDocs[doc.id] = doc;
+    }
+    const newDocPaths = new Set(
+      Object.values(nextDocs).filter((doc) => !byPath.has(doc.path)).map((doc) => doc.path)
+    );
+    if (newDocPaths.length) {
+      const newDocsList = Object.values(nextDocs).filter((doc) => newDocPaths.has(doc.path));
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(32, newDocsList.length) }, async () => {
+        while (cursor < newDocsList.length) {
+          const doc = newDocsList[cursor];
+          cursor += 1;
+          try {
+            const stat = await fsp.stat(safeJoin(this.root, doc.path));
+            doc.updatedAt = stat.mtime.toISOString();
+          } catch (_) {
+            // 文件可能在扫描后被删除；保留占位信息，打开时会重试。
+          }
+        }
+      });
+      await Promise.all(workers);
     }
     
     this.manifest.docs = nextDocs;
@@ -4899,23 +4989,6 @@ class NormalWorkspace extends BaseWorkspace {
       return stillUsed || folderExists;
     });
     
-    for (const doc of Object.values(nextDocs)) {
-      try {
-        const stat = await fsp.stat(safeJoin(this.root, doc.path));
-        const buf = await fsp.readFile(safeJoin(this.root, doc.path));
-        const decoded = decodeBuffer(buf);
-        if (!decoded.binary) {
-          doc.title = deriveTitle(decoded.text, posixBasename(doc.path));
-          doc.wordCount = countWords(decoded.text);
-          doc.encoding = decoded.encoding;
-          doc.eol = decoded.eol;
-          doc.bom = decoded.bom;
-          doc.updatedAt = stat.mtime.toISOString();
-        }
-      } catch (_) {
-        
-      }
-    }
     this.reorderStructure();
     this.touchManifest();
   }

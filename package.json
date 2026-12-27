@@ -20,7 +20,7 @@
     "i18n:check": "node scripts/i18n-check.js",
     "i18n:bundle": "node scripts/i18n-build.js --bundle-only",
     "i18n:translate": "node scripts/i18n-build.js --no-extract",
-    "test": "node test/backend-test.js && node test/meta-storage-test.js && node test/bundle-test.js && node test/recovery-test.js && node test/vault-files-test.js && node test/vault-files-folders-test.js && node test/security-hardening-test.js && node test/thesaurus-test.js && node test/dictionary-pack-test.js && node test/rich-text-test.js && node test/export-test.js && node test/text-tools-test.js && node test/sprint1-test.js && node test/sprint2-test.js && node test/importer-test.js && node test/annotations-test.js && node test/annotations-regression-test.js && node test/i18n-test.js && node test/namegen-test.js && node test/file-associations-test.js && node test/desktop-shortcut-test.js && node test/updater-test.js && node test/docx-test.js && electron test/rule-engine-test.js",
+    "test": "node test/lazy-index-test.js && node test/style-layer-test.js && node test/clean-styles-test.js && node test/backend-test.js && node test/meta-storage-test.js && node test/bundle-test.js && node test/recovery-test.js && node test/vault-files-test.js && node test/vault-files-folders-test.js && node test/security-hardening-test.js && node test/thesaurus-test.js && node test/dictionary-pack-test.js && node test/rich-text-test.js && node test/export-test.js && node test/text-tools-test.js && node test/sprint1-test.js && node test/sprint2-test.js && node test/importer-test.js && node test/annotations-test.js && node test/annotations-regression-test.js && node test/i18n-test.js && node test/namegen-test.js && node test/file-associations-test.js && node test/desktop-shortcut-test.js && node test/updater-test.js && node test/docx-test.js && electron test/rule-engine-test.js",
     "test:recovery": "node test/recovery-test.js",
     "test:vault-files": "node test/vault-files-test.js && node test/vault-files-folders-test.js",
     "test:hardening": "node test/security-hardening-test.js",
@@ -51,7 +51,8 @@
     "pack": "npm run build && electron-packager . MoCoWord --platform=win32 --arch=x64 --out=release --overwrite --asar.unpack=\"**/wordnet-db/dict/**\" --prune=true --ignore=\"^/release\" --ignore=\"^/test\" --icon=assets/icon.ico --app-copyright=\"Copyright (C) 2026 MoCoWord. All rights reserved.\" && node scripts/apply-fuses.js release/MoCoWord-win32-x64/MoCoWord.exe",
     "hardening:fuses": "node scripts/apply-fuses.js",
     "test:ui:annotations:save": "node test/annotations-save-ui-test.js",
-    "test:ui:annotations:interaction": "node test/annotations-interaction-ui-test.js"
+    "test:ui:annotations:interaction": "node test/annotations-interaction-ui-test.js",
+    "test:ui:format": "node test/format-ui-test.js"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.19.0",

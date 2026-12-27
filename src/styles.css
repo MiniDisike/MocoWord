@@ -394,6 +394,9 @@ input, select, textarea { outline: none; }
 .tree-row .type-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--text-3); opacity: .6; flex: none; }
 .tree-row[data-doctype="research"] .type-dot { background: var(--accent); }
 .tree-row[data-doctype="note"] .type-dot { background: #9fb8d8; }
+.tree-row.loading { cursor: progress; }
+.tree-row.loading .tree-name { opacity: .7; }
+.empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .panel-empty {
   flex: 1;
   display: flex; flex-direction: column; align-items: center; justify-content: center;

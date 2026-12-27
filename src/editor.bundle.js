@@ -1,4 +1,1074 @@
 (() => {
+  var __create = Object.create;
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getProtoOf = Object.getPrototypeOf;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __commonJS = (cb, mod) => function __require() {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+    // If the importer is in node compatibility mode or this is not an ESM
+    // file that has been converted to a CommonJS file using a Babel-
+    // compatible transform (i.e. "__esModule" has not been set), then set
+    // "default" to the CommonJS "module.exports" for node compatibility.
+    isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+    mod
+  ));
+
+  // shared/rich-text.js
+  var require_rich_text = __commonJS({
+    "shared/rich-text.js"(exports, module) {
+      (function(root, factory) {
+        if (typeof module === "object" && module.exports) module.exports = factory();
+        else root.InkRichText = factory();
+      })(typeof globalThis !== "undefined" ? globalThis : exports, function() {
+        "use strict";
+        const VERSION = 1;
+        const STYLE_ORDER = ["color", "background-color", "font-family", "font-size", "text-decoration"];
+        const ALIGN_ORDER = ["display", "text-align"];
+        const ALIGN_VALUES = ["left", "center", "right", "justify"];
+        const FONT_FAMILIES = [
+          { id: "song", label: "\u601D\u6E90\u5B8B\u4F53 / \u5B8B\u4F53", stack: "'Noto Serif SC','Source Han Serif SC','Songti SC',SimSun,serif" },
+          { id: "kai", label: "\u6977\u4F53", stack: "KaiTi,STKaiti,'Kaiti SC','\u6977\u4F53','Noto Serif SC',serif" },
+          { id: "yahei", label: "\u5FAE\u8F6F\u96C5\u9ED1", stack: "'Microsoft YaHei','PingFang SC',sans-serif" },
+          { id: "dengxian", label: "\u7B49\u7EBF", stack: "DengXian,'\u7B49\u7EBF',sans-serif" },
+          { id: "georgia", label: "Georgia", stack: "Georgia,Cambria,'Times New Roman',serif" },
+          { id: "mono", label: "Consolas / \u7B49\u5BBD", stack: "Consolas,'Cascadia Mono',monospace" }
+        ];
+        const COLOR_PRESETS = [
+          "#c8402f",
+          "#28241f",
+          "#8a6536",
+          "#3b5b7a",
+          "#4f6f4a",
+          "#7a4a6b",
+          "#b06a2c",
+          "#2f6f62",
+          "#a03d5a",
+          "#6a6f7a"
+        ];
+        const HIGHLIGHT_PRESETS = [
+          "#fff3a3",
+          "#ffe0b8",
+          "#ffd6d6",
+          "#d9f2d0",
+          "#d6ecff",
+          "#e8ddff",
+          "#f5e1c8",
+          "#d9f5ef",
+          "#ffe6f0",
+          "#e6e6e6"
+        ];
+        const FONT_SIZES = [12, 14, 16, 18, 20, 22, 24, 28, 32, 36, 42, 48];
+        const MAX_STYLE_LENGTH = 400;
+        function toText(value) {
+          return value === null || value === void 0 ? "" : String(value);
+        }
+        function isWordChar(ch) {
+          return Boolean(ch) && /[\p{L}\p{N}_]/u.test(ch);
+        }
+        function escapeHtml(value) {
+          return toText(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+        const ENTITY_MAP = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\xA0" };
+        function decodeEntities(value) {
+          return toText(value).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body) => {
+            if (body[0] === "#") {
+              const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+              if (!Number.isFinite(code) || code <= 0 || code > 1114111) return whole;
+              try {
+                return String.fromCodePoint(code);
+              } catch (_) {
+                return whole;
+              }
+            }
+            const hit = ENTITY_MAP[body.toLowerCase()];
+            return hit === void 0 ? whole : hit;
+          });
+        }
+        function stripRichTags(value) {
+          return toText(value).replace(/<!--[\s\S]*?-->|<[A-Za-z!/][^>]*>/g, "");
+        }
+        function stripSpanTags(value) {
+          return toText(value).replace(/<span\b[^>]*>|<\/span\s*>/gi, "");
+        }
+        function normalizeColor(value) {
+          const raw = toText(value).trim().toLowerCase();
+          if (!raw || raw.length > 80) return "";
+          let m = raw.match(/^#([0-9a-f]{3})$/);
+          if (m) return `#${[...m[1]].map((c) => c + c).join("")}`;
+          m = raw.match(/^#([0-9a-f]{6})$/);
+          if (m) return raw;
+          m = raw.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*[\d.]+%?)?\s*\)$/);
+          if (m) {
+            const parts = [m[1], m[2], m[3]].map((n) => Math.max(0, Math.min(255, Number(n))));
+            return `#${parts.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+          }
+          return "";
+        }
+        function fontNames(stack) {
+          return toText(stack).split(",").map((name2) => name2.trim().replace(/^['"]|['"]$/g, "").replace(/\s+/g, " ").toLowerCase()).filter(Boolean);
+        }
+        function normalizeFontFamily(value) {
+          const wanted = fontNames(value);
+          if (!wanted.length) return "";
+          for (const font of FONT_FAMILIES) {
+            const canonical = fontNames(font.stack);
+            if (canonical.length === wanted.length && canonical.every((name2, index) => name2 === wanted[index])) {
+              return font.stack;
+            }
+          }
+          if (wanted.length > 4) return "";
+          const raw = toText(value).trim().replace(/\s+/g, " ");
+          if (!raw || raw.length > 160) return "";
+          const names = raw.split(",").map((name2) => name2.trim()).filter(Boolean);
+          if (!names.length || names.length > 4) return "";
+          for (const name2 of names) {
+            const bare = name2.replace(/^['"]|['"]$/g, "");
+            if (!bare || !/^[\p{L}\p{N} _.'"-]+$/u.test(bare)) return "";
+          }
+          return names.join(",");
+        }
+        function findFontFamily(value) {
+          const normalized = normalizeFontFamily(value);
+          if (!normalized) return null;
+          return FONT_FAMILIES.find((font) => font.stack === normalized) || null;
+        }
+        function normalizeFontSize(value) {
+          const raw = toText(value).trim().toLowerCase();
+          const m = raw.match(/^(\d+(?:\.\d+)?)(?:px)?$/);
+          if (!m) return "";
+          const size = Math.round(Number(m[1]));
+          if (!Number.isFinite(size) || size < 8 || size > 72) return "";
+          return `${size}px`;
+        }
+        function normalizeTextDecoration(value) {
+          const tokens = toText(value).trim().toLowerCase().split(/\s+/).filter(Boolean);
+          if (!tokens.length) return "";
+          if (tokens.some((token) => token !== "underline" && token !== "none")) return "";
+          return tokens.includes("underline") ? "underline" : "";
+        }
+        function splitDeclarations(input) {
+          const out = [];
+          let depth = 0;
+          let quote = "";
+          let current = "";
+          for (const ch of toText(input)) {
+            if (quote) {
+              current += ch;
+              if (ch === quote) quote = "";
+              continue;
+            }
+            if (ch === '"' || ch === "'") {
+              quote = ch;
+              current += ch;
+            } else if (ch === "(") {
+              depth += 1;
+              current += ch;
+            } else if (ch === ")") {
+              depth = Math.max(0, depth - 1);
+              current += ch;
+            } else if (ch === ";" && depth === 0) {
+              out.push(current);
+              current = "";
+            } else {
+              current += ch;
+            }
+          }
+          if (current.trim()) out.push(current);
+          return out;
+        }
+        const DANGEROUS_VALUE = /url\s*\(|expression\s*\(|@import|javascript:|behavior\s*:|-moz-binding|position\s*:/i;
+        function canonicalStyle(style) {
+          const out = {};
+          for (const key of STYLE_ORDER) if (style[key]) out[key] = style[key];
+          for (const key of ALIGN_ORDER) if (style[key]) out[key] = style[key];
+          return out;
+        }
+        function normalizeStyle2(input) {
+          const out = {};
+          if (input === null || input === void 0) return out;
+          let declarations = [];
+          if (typeof input === "string") {
+            if (input.length > MAX_STYLE_LENGTH * 8) input = input.slice(0, MAX_STYLE_LENGTH * 8);
+            declarations = splitDeclarations(input);
+          } else if (typeof input === "object") {
+            declarations = Object.keys(input).map((key) => `${key}:${toText(input[key])}`);
+          }
+          for (const declaration of declarations) {
+            const index = declaration.indexOf(":");
+            if (index < 0) continue;
+            const name2 = declaration.slice(0, index).trim().toLowerCase();
+            const value = declaration.slice(index + 1).trim();
+            if (!value || DANGEROUS_VALUE.test(value)) continue;
+            if (name2 === "color") {
+              const color = normalizeColor(value);
+              if (color) out.color = color;
+            } else if (name2 === "background-color" || name2 === "background") {
+              const color = normalizeColor(value);
+              if (color) out["background-color"] = color;
+            } else if (name2 === "font-family") {
+              const font = normalizeFontFamily(value);
+              if (font) out["font-family"] = font;
+            } else if (name2 === "font-size") {
+              const size = normalizeFontSize(value);
+              if (size) out["font-size"] = size;
+            } else if (name2 === "text-decoration" || name2 === "text-decoration-line") {
+              const decoration = normalizeTextDecoration(value);
+              if (decoration) out["text-decoration"] = decoration;
+            } else if (name2 === "display") {
+              if (value.toLowerCase() === "block") out.display = "block";
+            } else if (name2 === "text-align") {
+              const align = value.toLowerCase();
+              if (ALIGN_VALUES.includes(align)) out["text-align"] = align;
+            }
+          }
+          if (!out["text-align"]) delete out.display;
+          return canonicalStyle(out);
+        }
+        function styleToCss2(style) {
+          const src = style && typeof style === "object" ? style : {};
+          const parts = [];
+          for (const key of STYLE_ORDER) if (src[key]) parts.push(`${key}:${src[key]}`);
+          for (const key of ALIGN_ORDER) if (src[key]) parts.push(`${key}:${src[key]}`);
+          return parts.join(";");
+        }
+        function inlineStyleOf(style) {
+          const out = {};
+          if (!style) return out;
+          for (const key of STYLE_ORDER) if (style[key]) out[key] = style[key];
+          return out;
+        }
+        function alignOf(style) {
+          if (!style || style.display !== "block") return "";
+          return ALIGN_VALUES.includes(style["text-align"]) ? style["text-align"] : "";
+        }
+        function extractStyleAttr(attrText) {
+          const m = toText(attrText).match(/\bstyle\s*=\s*("([^"]*)"|'([^']*)')/i);
+          if (!m) return null;
+          return m[2] !== void 0 ? m[2] : m[3];
+        }
+        const PREFIX_RE = /^(?:[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d{1,9}[.)][ \t]+))+/;
+        function prefixOf(text) {
+          const m = toText(text).match(PREFIX_RE);
+          return m ? m[0] : "";
+        }
+        function countBackslashes(text, index) {
+          let count2 = 0;
+          for (let i = index - 1; i >= 0 && text[i] === "\\"; i -= 1) count2 += 1;
+          return count2;
+        }
+        function isEscaped(text, index) {
+          return countBackslashes(text, index) % 2 === 1;
+        }
+        function findClosingBackticks(text, start, length) {
+          for (let i = start; i < text.length; i += 1) {
+            if (text[i] !== "`") continue;
+            let run = 1;
+            while (text[i + run] === "`") run += 1;
+            if (run === length) return i;
+            i += run - 1;
+          }
+          return -1;
+        }
+        function parseLine(input) {
+          const raw = toText(input);
+          const prefix = prefixOf(raw);
+          const bodyStart = prefix.length;
+          const body = raw.slice(bodyStart);
+          const units = [];
+          const tags3 = [];
+          const spanStack = [];
+          const delimiters = [];
+          let spanSeq = 0;
+          const mergedSpanStyle = () => {
+            const merged = {};
+            for (const frame of spanStack) {
+              const style = frame.style || {};
+              for (const key of STYLE_ORDER) if (style[key]) merged[key] = style[key];
+            }
+            return merged;
+          };
+          const pushChar = (ch, from, span) => {
+            units.push({ type: "char", ch, from, span: span || {} });
+          };
+          const pushProtected = (kind, from, to, rawToken, extra) => {
+            units.push({ type: "protected", kind, from, to, raw: rawToken, ...extra || {} });
+          };
+          let i = 0;
+          while (i < body.length) {
+            const rest = body.slice(i);
+            const abs = bodyStart + i;
+            let m;
+            m = rest.match(/^<!--[\s\S]*?-->/);
+            if (m) {
+              const kind = /^<!--\s*ink:anno\b/.test(m[0]) ? "annotation" : "comment";
+              pushProtected(kind, abs, abs + m[0].length, m[0]);
+              i += m[0].length;
+              continue;
+            }
+            m = rest.match(/^!\[[^\]\n]*\]\((?:[^()\n]|\([^)\n]*\))*\)/);
+            if (m) {
+              pushProtected("image", abs, abs + m[0].length, m[0]);
+              i += m[0].length;
+              continue;
+            }
+            m = rest.slice(0, 1) === "[" ? rest.match(/^\[[^\]\n]*\]\((?:[^()\n]|\([^)\n]*\))*\)/) : null;
+            if (m) {
+              const note = /\.md(?:[?#][^)]*)?\)$/.test(m[0]);
+              pushProtected(note ? "note-link" : "link", abs, abs + m[0].length, m[0]);
+              i += m[0].length;
+              continue;
+            }
+            if (rest[0] === "`") {
+              let run = 1;
+              while (rest[run] === "`") run += 1;
+              const close = findClosingBackticks(body, i + run, run);
+              if (close >= 0) {
+                const to = close + run;
+                pushProtected("code", abs, bodyStart + to, body.slice(i, to), {
+                  content: body.slice(i + run, close)
+                });
+                i = to;
+                continue;
+              }
+            }
+            m = rest.match(/^<span\b([^>]*)>/i);
+            if (m && !/\/>\s*$/.test(m[0])) {
+              const styleAttr = extractStyleAttr(m[1]);
+              if (styleAttr === null) {
+                pushProtected("html", abs, abs + m[0].length, m[0]);
+                spanStack.push({ kind: "html" });
+              } else {
+                const style = normalizeStyle2(styleAttr);
+                const id2 = spanSeq;
+                spanSeq += 1;
+                spanStack.push({ kind: "styled", id: id2, style, from: abs, to: abs + m[0].length, closeFrom: -1, closeTo: -1 });
+                tags3.push({ kind: "open", from: abs, to: abs + m[0].length, raw: m[0], pairId: id2, style });
+              }
+              i += m[0].length;
+              continue;
+            }
+            m = rest.match(/^<\/span\s*>/i);
+            if (m) {
+              const frame = spanStack.pop();
+              if (frame && frame.kind === "html") {
+                pushProtected("html", abs, abs + m[0].length, m[0]);
+              } else if (frame) {
+                frame.closeFrom = abs;
+                frame.closeTo = abs + m[0].length;
+                tags3.push({ kind: "close", from: abs, to: abs + m[0].length, raw: m[0], pairId: frame.id, style: frame.style });
+              }
+              i += m[0].length;
+              continue;
+            }
+            m = rest.match(/^<\/?[A-Za-z][^>]*>/);
+            if (m) {
+              pushProtected("html", abs, abs + m[0].length, m[0]);
+              i += m[0].length;
+              continue;
+            }
+            if (rest[0] === "\\" && i + 1 < body.length) {
+              pushChar("\\", abs, mergedSpanStyle());
+              pushChar(body[i + 1], abs + 1, mergedSpanStyle());
+              i += 2;
+              continue;
+            }
+            if (rest[0] === "*" || rest[0] === "_" || rest[0] === "~") {
+              const marker = rest[0];
+              let run = 1;
+              while (body[i + run] === marker) run += 1;
+              const escaped = isEscaped(body, i);
+              if (!escaped) {
+                const tokens = [];
+                if (marker === "~") {
+                  if (run >= 2) tokens.push({ unit: "strike", length: 2 });
+                } else {
+                  let remain = run;
+                  if (remain === 2) tokens.push({ unit: "strong", length: 2 });
+                  else if (remain === 1) tokens.push({ unit: "em", length: 1 });
+                  else if (remain === 3) tokens.push({ unit: "strong", length: 2 }, { unit: "em", length: 1 });
+                  else remain = 0;
+                }
+                let valid = tokens.length > 0;
+                if (valid) {
+                  let consumed = 0;
+                  for (const token of tokens) {
+                    const entry = {
+                      unit: token.unit,
+                      marker,
+                      intraword: isWordChar(body[i + consumed - 1] || "") && isWordChar(body[i + consumed + token.length] || ""),
+                      from: abs + consumed,
+                      to: abs + consumed + token.length,
+                      raw: body.slice(i + consumed, i + consumed + token.length),
+                      span: mergedSpanStyle()
+                    };
+                    delimiters.push(entry);
+                    units.push({ type: "delim", token: entry });
+                    consumed += token.length;
+                  }
+                  i += consumed;
+                  continue;
+                }
+              }
+              for (let k = 0; k < run; k += 1) pushChar(body[i + k], abs + k, mergedSpanStyle());
+              i += run;
+              continue;
+            }
+            pushChar(body[i], abs, mergedSpanStyle());
+            i += 1;
+          }
+          const pairs = [];
+          const paired = /* @__PURE__ */ new Set();
+          const stacks = { strong: [], em: [], strike: [] };
+          for (const token of delimiters) {
+            const stack = stacks[token.unit];
+            if (stack.length) {
+              const open = stack.pop();
+              pairs.push({ unit: token.unit, openFrom: open.from, openTo: open.to, closeFrom: token.from, closeTo: token.to });
+              paired.add(open);
+              paired.add(token);
+            } else if (!(token.marker === "_" && token.intraword)) {
+              stack.push(token);
+            }
+          }
+          const segments = [];
+          const chars = [];
+          let current = null;
+          const pushCharToSegment = (ch, from, span) => {
+            const attrs = { span: { ...span }, strong: 0, em: 0, strike: 0 };
+            const item = { ch, from, attrs };
+            chars.push(item);
+            if (!current) {
+              current = { type: "chars", chars: [] };
+              segments.push(current);
+            }
+            current.chars.push(item);
+          };
+          for (const unit of units) {
+            if (unit.type === "char") {
+              pushCharToSegment(unit.ch, unit.from, unit.span);
+            } else if (unit.type === "delim") {
+              if (paired.has(unit.token)) continue;
+              for (let k = 0; k < unit.token.raw.length; k += 1) {
+                pushCharToSegment(unit.token.raw[k], unit.token.from + k, unit.token.span);
+              }
+            } else if (unit.type === "protected") {
+              segments.push({
+                type: "protected",
+                kind: unit.kind,
+                from: unit.from,
+                to: unit.to,
+                raw: unit.raw,
+                ...unit.content !== void 0 ? { content: unit.content } : {}
+              });
+              current = null;
+            }
+          }
+          for (const pair2 of pairs) {
+            for (const item of chars) {
+              if (item.from >= pair2.openTo && item.from < pair2.closeFrom) item.attrs[pair2.unit] = 1;
+            }
+          }
+          let align = "";
+          const outerOpen = tags3.find((tag) => tag.kind === "open" && tag.from === bodyStart && tag.style);
+          if (outerOpen && alignOf(outerOpen.style)) {
+            const outerClose = tags3.find((tag) => tag.kind === "close" && tag.pairId === outerOpen.pairId);
+            if (outerClose && outerClose.to === raw.length) {
+              align = alignOf(outerOpen.style);
+              outerOpen.align = true;
+              outerClose.align = true;
+            }
+          }
+          const closed = new Set(tags3.filter((tag) => tag.kind === "close").map((tag) => tag.pairId));
+          for (const tag of tags3) if (tag.kind === "open" && !closed.has(tag.pairId)) tag.dropped = true;
+          return {
+            raw,
+            prefix,
+            align,
+            segments,
+            chars,
+            tags: tags3,
+            protectedTokens: segments.filter((segment) => segment.type === "protected"),
+            body
+          };
+        }
+        const OPENERS = {
+          strong: "**",
+          strike: "~~"
+        };
+        function markerOf(layer2) {
+          if (layer2.kind === "em") return layer2.marker || "_";
+          return OPENERS[layer2.kind] || "";
+        }
+        function spanCssOf(attrs) {
+          return styleToCss2(inlineStyleOf(attrs.span));
+        }
+        function sameLayer(a, b) {
+          if (!a || !b || a.kind !== b.kind) return false;
+          if (a.kind === "span") return a.css === b.css;
+          if (a.kind === "em") return true;
+          return true;
+        }
+        function desiredLayers(attrs) {
+          const layers = [];
+          const css2 = spanCssOf(attrs);
+          if (css2) layers.push({ kind: "span", css: css2 });
+          if (attrs.strong) layers.push({ kind: "strong" });
+          if (attrs.em) layers.push({ kind: "em" });
+          if (attrs.strike) layers.push({ kind: "strike" });
+          return layers;
+        }
+        function openLayer(layer2) {
+          if (layer2.kind === "span") return `<span style="${layer2.css}">`;
+          return markerOf(layer2);
+        }
+        function closeLayer(layer2) {
+          if (layer2.kind === "span") return "</span>";
+          if (layer2.kind === "em") return layer2.marker || "_";
+          return OPENERS[layer2.kind] || "";
+        }
+        function emMarkerFor(chars, index) {
+          const before = index > 0 ? chars[index - 1].ch : "";
+          return isWordChar(before) ? "*" : "_";
+        }
+        function serializeChars(source) {
+          if (!source || !source.length) return "";
+          const chars = source;
+          const out = [];
+          const stack = [];
+          let lastChar = "";
+          const emit = (text) => {
+            if (!text) return;
+            out.push(text);
+            lastChar = text[text.length - 1];
+          };
+          for (let index = 0; index < chars.length; index += 1) {
+            const attrs = chars[index].attrs;
+            const desired = desiredLayers(attrs);
+            if (desired.some((layer2) => layer2.kind === "em")) {
+              const marker = emMarkerFor(chars, index);
+              for (const layer2 of desired) if (layer2.kind === "em") layer2.marker = marker;
+            }
+            let common = 0;
+            while (common < stack.length && common < desired.length && sameLayer(stack[common], desired[common])) common += 1;
+            while (stack.length > common) emit(closeLayer(stack.pop()));
+            for (let k = common; k < desired.length; k += 1) {
+              const layer2 = desired[k];
+              if (layer2.kind === "em" && !layer2.marker) layer2.marker = "_";
+              emit(openLayer(layer2));
+              stack.push(layer2);
+            }
+            const ch = chars[index].ch;
+            const markers = new Set(stack.map((layer2) => layer2.kind === "span" ? '"' : markerOf(layer2)[0]));
+            let text = ch;
+            if (markers.has(ch) && (lastChar === ch || stack.some((layer2) => markerOf(layer2)[0] === ch))) {
+              text = `\\${ch}`;
+            }
+            emit(text);
+          }
+          while (stack.length) emit(closeLayer(stack.pop()));
+          return out.join("");
+        }
+        function serializeBody(model) {
+          const out = [];
+          for (const segment of model.segments) {
+            if (segment.type === "chars") out.push(serializeChars(segment.chars));
+            else out.push(segment.raw);
+          }
+          return out.join("");
+        }
+        function serializeLine(model) {
+          if (!model || typeof model !== "object") return "";
+          const prefix = toText(model.prefix);
+          const body = serializeBody(model);
+          if (!model.align || !body) return prefix + body;
+          return `${prefix}<span style="display:block;text-align:${model.align}">${body}</span>`;
+        }
+        function charsInRange(model, from, to) {
+          if (!model || !Array.isArray(model.chars)) return [];
+          const start = Math.max(0, Number(from) || 0);
+          const end = Math.max(start, Number(to) || 0);
+          return model.chars.filter((item) => item.from >= start && item.from < end);
+        }
+        function applyToRange(model, from, to, mutate) {
+          if (typeof mutate !== "function") return model;
+          for (const item of charsInRange(model, from, to)) mutate(item.attrs, item);
+          return model;
+        }
+        function clearRange(model, from, to) {
+          if (!model) return model;
+          const start = Math.max(0, Number(from) || 0);
+          const end = Math.max(start, Number(to) || 0);
+          model.align = "";
+          for (const item of charsInRange(model, start, end)) {
+            item.attrs.span = {};
+            item.attrs.strong = 0;
+            item.attrs.em = 0;
+            item.attrs.strike = 0;
+          }
+          for (const segment of model.segments) {
+            if (segment.type !== "protected") continue;
+            if (segment.kind !== "code") continue;
+            if (segment.from >= start && segment.to <= end) {
+              segment.raw = segment.content || "";
+              segment.cleared = true;
+            }
+          }
+          return model;
+        }
+        function toPlainText(model) {
+          if (!model || typeof model !== "object") return "";
+          const out = [];
+          for (const segment of model.segments) {
+            if (segment.type === "chars") out.push(segment.chars.map((item) => item.ch).join(""));
+            else if (segment.kind === "annotation" || segment.kind === "comment") continue;
+            else if (segment.kind === "code") out.push(segment.content !== void 0 ? segment.content : segment.raw);
+            else out.push(segment.raw);
+          }
+          return out.join("");
+        }
+        function findWordAt(text, pos) {
+          const src = toText(text);
+          const target = Math.max(0, Math.min(src.length, Number(pos) || 0));
+          let segmenter2 = null;
+          try {
+            if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+              segmenter2 = new Intl.Segmenter(void 0, { granularity: "word" });
+            }
+          } catch (_) {
+            segmenter2 = null;
+          }
+          if (segmenter2) {
+            for (const segment of segmenter2.segment(src)) {
+              const from = segment.index;
+              const to = from + segment.segment.length;
+              if (target >= from && target <= to && segment.isWordLike) return { from, to };
+            }
+          }
+          const re = /[\p{L}\p{N}_'’-]+/gu;
+          let m;
+          while (m = re.exec(src)) {
+            const from = m.index;
+            const to = from + m[0].length;
+            if (target >= from && target <= to) return { from, to };
+            if (from > target) break;
+          }
+          return null;
+        }
+        return {
+          VERSION,
+          STYLE_ORDER,
+          ALIGN_ORDER,
+          ALIGN_VALUES,
+          FONT_FAMILIES,
+          COLOR_PRESETS,
+          HIGHLIGHT_PRESETS,
+          FONT_SIZES,
+          normalizeColor,
+          normalizeFontFamily,
+          findFontFamily,
+          normalizeFontSize,
+          normalizeTextDecoration,
+          normalizeStyle: normalizeStyle2,
+          styleToCss: styleToCss2,
+          inlineStyleOf,
+          alignOf,
+          extractStyleAttr,
+          parseLine,
+          serializeLine,
+          applyToRange,
+          clearRange,
+          charsInRange,
+          findWordAt,
+          toPlainText,
+          stripRichTags,
+          stripSpanTags,
+          decodeEntities,
+          escapeHtml,
+          isWordChar
+        };
+      });
+    }
+  });
+
+  // shared/style-layer.js
+  var require_style_layer = __commonJS({
+    "shared/style-layer.js"(exports, module) {
+      "use strict";
+      var rich = require_rich_text();
+      var STYLE_PROPS = [
+        "color",
+        "background-color",
+        "font-weight",
+        "font-style",
+        "text-decoration",
+        "font-family",
+        "font-size",
+        "text-align"
+      ];
+      var ALIGN_VALUES = ["left", "center", "right", "justify"];
+      function toText(value) {
+        return value === null || value === void 0 ? "" : String(value);
+      }
+      function normalizeWeight(value) {
+        const raw = toText(value).trim().toLowerCase();
+        if (!raw) return "";
+        if (raw === "normal" || raw === "400") return "normal";
+        if (raw === "bold" || raw === "600" || raw === "700" || raw === "800" || raw === "900") return "bold";
+        const num = Number(raw);
+        if (Number.isFinite(num) && num >= 600) return "bold";
+        if (Number.isFinite(num) && num > 0) return String(Math.round(num));
+        return "";
+      }
+      function normalizeDecoration(value) {
+        const raw = toText(value).trim().toLowerCase();
+        if (!raw) return "";
+        const tokens = raw.split(/\s+/).filter(Boolean);
+        if (tokens.includes("none") && tokens.length === 1) return "";
+        const underline = tokens.includes("underline");
+        const strike = tokens.includes("line-through") || tokens.includes("strikethrough");
+        if (!underline && !strike) return "";
+        return [underline ? "underline" : "", strike ? "line-through" : ""].filter(Boolean).join(" ");
+      }
+      function normalizeAlign(value) {
+        const raw = toText(value).trim().toLowerCase();
+        return ALIGN_VALUES.includes(raw) ? raw : "";
+      }
+      function normalizeStyle2(style) {
+        const src = style && typeof style === "object" ? style : {};
+        const out = {};
+        const color = rich.normalizeColor(src.color);
+        if (color) out.color = color;
+        const bg = rich.normalizeColor(src.backgroundColor || src["background-color"]);
+        if (bg) out["background-color"] = bg;
+        const weight = normalizeWeight(src.fontWeight ?? src["font-weight"]);
+        if (weight) out["font-weight"] = weight;
+        const fontStyle = toText(src.fontStyle ?? src["font-style"]).trim().toLowerCase();
+        if (fontStyle === "italic" || fontStyle === "oblique") out["font-style"] = "italic";
+        const deco = normalizeDecoration(src.textDecoration ?? src["text-decoration"]);
+        if (deco) out["text-decoration"] = deco;
+        const font = rich.normalizeFontFamily(src.fontFamily ?? src["font-family"]);
+        if (font) out["font-family"] = font;
+        const size = rich.normalizeFontSize(src.fontSize ?? src["font-size"]);
+        if (size) out["font-size"] = size;
+        const align = normalizeAlign(src.textAlign ?? src["text-align"]);
+        if (align) out["text-align"] = align;
+        return out;
+      }
+      function styleToCss2(style) {
+        return rich.styleToCss(normalizeStyle2(style));
+      }
+      function emptyStyle() {
+        return {};
+      }
+      function styleSignature(style) {
+        const norm = normalizeStyle2(style);
+        return STYLE_PROPS.filter((key) => norm[key]).map((key) => `${key}:${norm[key]}`).join("|");
+      }
+      function mergeStyle(base2, patch) {
+        return normalizeStyle2({ ...base2 && typeof base2 === "object" ? base2 : {}, ...patch && typeof patch === "object" ? patch : {} });
+      }
+      function stylesEqual(a, b) {
+        return styleSignature(a) === styleSignature(b);
+      }
+      function sortRanges(ranges) {
+        return [...ranges].sort((a, b) => a.from - b.from || a.to - b.to);
+      }
+      function mergeRanges(ranges) {
+        const sorted = sortRanges((Array.isArray(ranges) ? ranges : []).filter((r) => r && r.to > r.from));
+        const out = [];
+        for (const range of sorted) {
+          const style = normalizeStyle2(range.style);
+          const last2 = out[out.length - 1];
+          if (last2 && last2.to >= range.from && stylesEqual(last2.style, style)) {
+            last2.to = Math.max(last2.to, range.to);
+            continue;
+          }
+          out.push({ id: range.id || `s${out.length + 1}`, from: range.from, to: range.to, style });
+        }
+        return out;
+      }
+      function newId() {
+        return `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      }
+      function applyStyleToRanges2(ranges, from, to, style, options = {}) {
+        const rawFrom = Number(from) || 0;
+        const rawTo = Number(to) || 0;
+        const start = Math.max(0, Math.min(rawFrom, rawTo));
+        const end = Math.max(start, Math.max(rawFrom, rawTo));
+        if (end <= start) return mergeRanges(ranges);
+        const patch = normalizeStyle2(style);
+        const clear = options.clear === true;
+        const next = [];
+        const overlaps2 = [];
+        let touched = false;
+        for (const range of ranges || []) {
+          if (!range || range.to <= start || range.from >= end) {
+            next.push(range);
+            continue;
+          }
+          if (range.from < start) next.push({ ...range, to: start });
+          if (range.to > end) next.push({ ...range, from: end });
+          if (clear) continue;
+          if (!patch || !Object.keys(patch).length) continue;
+          overlaps2.push({
+            id: range.id || newId(),
+            from: Math.max(range.from, start),
+            to: Math.min(range.to, end),
+            style: mergeStyle(range.style, patch)
+          });
+          touched = true;
+        }
+        if (!touched && patch && Object.keys(patch).length) {
+          overlaps2.push({ id: newId(), from: start, to: end, style: patch });
+        }
+        return mergeRanges([...next, ...overlaps2]);
+      }
+      function unsetStyleProperty(ranges, from, to, prop) {
+        const rawFrom = Number(from) || 0;
+        const rawTo = Number(to) || 0;
+        const start = Math.max(0, Math.min(rawFrom, rawTo));
+        const end = Math.max(start, Math.max(rawFrom, rawTo));
+        if (end <= start) return mergeRanges(ranges);
+        const next = [];
+        for (const range of ranges || []) {
+          if (!range || range.to <= start || range.from >= end) {
+            next.push(range);
+            continue;
+          }
+          if (range.from < start) next.push({ ...range, to: start });
+          if (range.to > end) next.push({ ...range, from: end });
+          const style = normalizeStyle2(range.style);
+          if (!style[prop]) continue;
+          const rest = { ...style };
+          delete rest[prop];
+          if (Object.keys(rest).length) next.push({ ...range, style: rest });
+        }
+        return mergeRanges(next);
+      }
+      function toggleStyleInRanges2(ranges, from, to, prop, value) {
+        const rawFrom = Number(from) || 0;
+        const rawTo = Number(to) || 0;
+        const start = Math.max(0, Math.min(rawFrom, rawTo));
+        const end = Math.max(start, Math.max(rawFrom, rawTo));
+        if (end <= start) return mergeRanges(ranges);
+        const covering = (ranges || []).filter((r) => r && r.from <= start && r.to >= end);
+        const allValue = covering.length > 0 && covering.every((r) => normalizeStyle2(r.style)[prop] === value);
+        if (allValue) return unsetStyleProperty(ranges, start, end, prop);
+        return applyStyleToRanges2(ranges, start, end, { [prop]: value });
+      }
+      function clearRangeStyle2(ranges, from, to, props) {
+        let out = mergeRanges(ranges);
+        for (const prop of Array.isArray(props) ? props : []) out = unsetStyleProperty(out, from, to, prop);
+        return out;
+      }
+      function mapPos(pos, changes, assoc) {
+        let out = Number(pos) || 0;
+        for (const change of changes || []) {
+          const from = Number(change.from) || 0;
+          const to = Number(change.to) || 0;
+          const insert2 = String(change.insert === void 0 || change.insert === null ? "" : change.insert);
+          if (to === from) {
+            if (pos > from || pos === from && assoc >= 0) out += insert2.length;
+            continue;
+          }
+          if (pos < from) continue;
+          if (pos > to) {
+            out += insert2.length - (to - from);
+            continue;
+          }
+          out = assoc < 0 ? from : from + Math.min(insert2.length, to - from);
+        }
+        return out;
+      }
+      function mapRanges2(ranges, changes) {
+        return mergeRanges((Array.isArray(ranges) ? ranges : []).map((range) => {
+          const from = mapPos(range.from, changes, -1);
+          const to = mapPos(range.to, changes, 1);
+          return { ...range, from, to };
+        }).filter((range) => range.to > range.from));
+      }
+      function styleFromAttrs(attrs) {
+        const src = attrs && attrs.span ? attrs.span : {};
+        const style = {};
+        if (src.color) style.color = src.color;
+        if (src.backgroundColor || src["background-color"]) style["background-color"] = src.backgroundColor || src["background-color"];
+        if (src.fontFamily) style["font-family"] = src.fontFamily;
+        if (src.fontSize) style["font-size"] = src.fontSize;
+        if (attrs && attrs.strong) style["font-weight"] = "bold";
+        if (attrs && attrs.em) style["font-style"] = "italic";
+        if (attrs && attrs.strike) style["text-decoration"] = "line-through";
+        if (src["text-decoration"]) style["text-decoration"] = src["text-decoration"];
+        return normalizeStyle2(style);
+      }
+      function walkRichLine(line) {
+        const model = rich.parseLine(line);
+        let plain = "";
+        const ranges = [];
+        let current = null;
+        const flush = (end) => {
+          if (current && current.to > current.from) ranges.push(current);
+          current = null;
+        };
+        for (const segment of model.segments) {
+          if (segment.type !== "chars") {
+            plain += segment.raw;
+            flush(plain.length);
+            continue;
+          }
+          for (const char of segment.chars) {
+            const style = styleFromAttrs(char.attrs);
+            const signature = styleSignature(style);
+            const from = plain.length;
+            plain += char.ch;
+            if (!signature) {
+              flush(from);
+              continue;
+            }
+            if (!current || current.signature !== signature) {
+              flush(from);
+              current = { id: newId(), from, to: plain.length, style, signature };
+            } else {
+              current.to = plain.length;
+            }
+          }
+        }
+        flush(plain.length);
+        return { plain, ranges: mergeRanges(ranges) };
+      }
+      function rangesFromRichContent(text) {
+        const source = toText(text);
+        const ranges = [];
+        for (const line of source.split("\n")) ranges.push(...walkRichLine(line).ranges);
+        return mergeRanges(ranges);
+      }
+      function migrateRichToStyles(text) {
+        const source = toText(text);
+        const lines = source.split("\n");
+        const plains = [];
+        const ranges = [];
+        for (const line of lines) {
+          const walked = walkRichLine(line);
+          plains.push(walked.plain);
+          ranges.push(...walked.ranges);
+        }
+        const plain = plains.join("\n");
+        return { content: plain, styles: mergeRanges(ranges), changed: plain !== source };
+      }
+      function escapeHtml(value) {
+        return toText(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+      function renderStyledHtml(text, ranges, options = {}) {
+        const source = toText(text);
+        const list = mergeRanges(ranges);
+        let out = "";
+        let cursor = 0;
+        for (const range of list) {
+          out += escapeHtml(source.slice(cursor, range.from));
+          const css2 = styleToCss2(range.style);
+          const inner = escapeHtml(source.slice(range.from, range.to));
+          out += css2 ? `<span style="${css2}">${inner}</span>` : inner;
+          cursor = range.to;
+        }
+        out += escapeHtml(source.slice(cursor));
+        if (options.pre) return out;
+        return out.replace(/\r?\n/g, "<br>");
+      }
+      function markdownWrapper(style) {
+        const norm = normalizeStyle2(style);
+        const bold = norm["font-weight"] === "bold";
+        const italic = norm["font-style"] === "italic";
+        const strike = (norm["text-decoration"] || "").includes("line-through");
+        const underline = (norm["text-decoration"] || "").includes("underline");
+        const css2 = styleToCss2(norm);
+        const mark = `${bold ? "**" : ""}${italic ? "*" : ""}${strike ? "~~" : ""}`;
+        const unmark = `${strike ? "~~" : ""}${italic ? "*" : ""}${bold ? "**" : ""}`;
+        if (css2 || underline) {
+          const styleAttr = css2 || "text-decoration:underline";
+          return { open: `<span style="${styleAttr}">${mark}`, close: `${unmark}</span>`, plain: false };
+        }
+        return { open: mark, close: unmark, plain: mark === "" };
+      }
+      function renderStyledMarkdown(text, ranges) {
+        const source = toText(text);
+        const list = mergeRanges(ranges);
+        let out = "";
+        let cursor = 0;
+        for (const range of list) {
+          out += source.slice(cursor, range.from);
+          const wrapper = markdownWrapper(range.style);
+          const inner = source.slice(range.from, range.to);
+          out += wrapper.open + inner + wrapper.close;
+          cursor = range.to;
+        }
+        out += source.slice(cursor);
+        return out;
+      }
+      function markdownToPlainText(text) {
+        let out = toText(text);
+        out = out.replace(/<span\b[^>]*>/gi, "").replace(/<\/span>/gi, "");
+        out = out.replace(/<\/?u>/gi, "").replace(/<br\s*\/?>/gi, "\n");
+        out = out.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+        out = out.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+        out = out.replace(/\*\*([^\n*]+)\*\*/g, "$1");
+        out = out.replace(/__([^\n_]+_)__/g, "$1");
+        out = out.replace(/~~([^~\n]+)~~/g, "$1");
+        out = out.replace(/(^|[^\w*])?\*([^\n*]+)\*(?!\w)/g, "$1$2");
+        out = out.replace(/(^|[^\w_])?_([^_\n]+)_(?!\w)/g, "$1$2");
+        out = out.replace(/`([^`\n]+)`/g, "$1");
+        out = out.replace(/^ {0,3}#{1,6}\s+/gm, "");
+        out = out.replace(/^ {0,3}>\s?/gm, "");
+        out = out.replace(/^ {0,3}([-*_])\s(?=\S)/gm, "");
+        out = out.replace(/^ {0,3}\d+[.)]\s(?=\S)/gm, "");
+        out = out.replace(/^ {0,3}---\s*$/gm, "");
+        return out.replace(/\n{3,}/g, "\n\n").trim() + (text.endsWith("\n") ? "\n" : "");
+      }
+      function normalizeRanges2(ranges, length) {
+        const max = Number.isFinite(Number(length)) ? Number(length) : Infinity;
+        return mergeRanges((Array.isArray(ranges) ? ranges : []).map((range) => ({
+          id: range.id || newId(),
+          from: Math.max(0, Math.min(max, Number(range.from) || 0)),
+          to: Math.max(0, Math.min(max, Number(range.to) || 0)),
+          style: normalizeStyle2(range.style)
+        })).filter((range) => range.to > range.from));
+      }
+      module.exports = {
+        STYLE_PROPS,
+        ALIGN_VALUES,
+        emptyStyle,
+        normalizeStyle: normalizeStyle2,
+        styleToCss: styleToCss2,
+        stylesEqual,
+        mergeStyle,
+        applyStyleToRanges: applyStyleToRanges2,
+        unsetStyleProperty,
+        toggleStyleInRanges: toggleStyleInRanges2,
+        clearRangeStyle: clearRangeStyle2,
+        mapRanges: mapRanges2,
+        mapPos,
+        mergeRanges,
+        rangesFromRichContent,
+        migrateRichToStyles,
+        renderStyledHtml,
+        renderStyledMarkdown,
+        markdownToPlainText,
+        normalizeRanges: normalizeRanges2,
+        styleFromAttrs
+      };
+    }
+  });
+
   // node_modules/@marijn/find-cluster-break/src/index.js
   var rangeFrom = [];
   var rangeTo = [];
@@ -21088,7 +22158,7 @@
     @internal
     */
     get buffer() {
-      return new Buffer(this.parser.nodeSet);
+      return new Buffer2(this.parser.nodeSet);
     }
   };
   function injectGaps(ranges, rangeI, tree, offset, dummies) {
@@ -21298,7 +22368,7 @@
     });
   }
   var none3 = [];
-  var Buffer = class {
+  var Buffer2 = class {
     constructor(nodeSet) {
       this.nodeSet = nodeSet;
       this.content = [];
@@ -21345,7 +22415,7 @@
     @internal
     */
     toTree(nodeSet) {
-      return new Buffer(nodeSet).writeElements(this.children, -this.from).finish(this.type, this.to - this.from);
+      return new Buffer2(nodeSet).writeElements(this.children, -this.from).finish(this.type, this.to - this.from);
     }
   };
   var TreeElement = class {
@@ -27624,7 +28694,123 @@
     return { toggleInline, setSpanStyle, clearFormat, setAlign, getState };
   }
 
+  // src/editor/style-layer.js
+  var import_style_layer = __toESM(require_style_layer());
+  var setStylesEffect = StateEffect.define();
+  function buildDecorations(view, field) {
+    const ranges = view.state.field(field);
+    const marks2 = [];
+    for (const range of ranges) {
+      const style = (0, import_style_layer.normalizeStyle)(range.style);
+      const align = style["text-align"];
+      if (align) {
+        const start = view.state.doc.lineAt(range.from);
+        const end = view.state.doc.lineAt(Math.max(range.from, range.to - 1));
+        for (let n = start.number; n <= end.number; n += 1) {
+          const line = view.state.doc.line(n);
+          marks2.push(Decoration.line({ attributes: { style: `text-align:${align}` } }).range(line.from));
+        }
+        continue;
+      }
+      marks2.push(Decoration.mark({ attributes: { style: (0, import_style_layer.styleToCss)(style) } }).range(range.from, range.to));
+    }
+    return Decoration.set(marks2, true);
+  }
+  function sameRanges(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i].from !== b[i].from || a[i].to !== b[i].to) return false;
+      if (JSON.stringify(a[i].style) !== JSON.stringify(b[i].style)) return false;
+    }
+    return true;
+  }
+  function changesOf(transaction) {
+    const changes = [];
+    transaction.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+      changes.push({ from: fromA, to: toA, insert: inserted.toString() });
+    });
+    return changes;
+  }
+  function createStyleField(initial = [], options = {}) {
+    const field = StateField.define({
+      create: () => (0, import_style_layer.normalizeRanges)(initial),
+      update(value, transaction) {
+        if (transaction.docChanged) {
+          return (0, import_style_layer.mapRanges)(value, changesOf(transaction));
+        }
+        const effect = transaction.effects.find((item) => item.is(setStylesEffect));
+        if (effect) return (0, import_style_layer.normalizeRanges)(effect.value);
+        return value;
+      }
+    });
+    const alignPlugin = ViewPlugin.fromClass(
+      class {
+        constructor(view) {
+          this.decorations = buildDecorations(view, field);
+        }
+        update(update) {
+          this.decorations = buildDecorations(update.view, field);
+        }
+      },
+      { decorations: (value) => value.decorations }
+    );
+    const emit = (next) => {
+      if (options.onChange) options.onChange(next);
+    };
+    function apply(view, from, to, style) {
+      const current = view.state.field(field);
+      const next = (0, import_style_layer.applyStyleToRanges)(current, from, to, style);
+      if (sameRanges(next, current)) return false;
+      view.dispatch({ effects: setStylesEffect.of(next) });
+      emit(next);
+      return true;
+    }
+    function toggle(view, from, to, prop, value) {
+      const current = view.state.field(field);
+      const next = (0, import_style_layer.toggleStyleInRanges)(current, from, to, prop, value);
+      if (sameRanges(next, current)) return false;
+      view.dispatch({ effects: setStylesEffect.of(next) });
+      emit(next);
+      return true;
+    }
+    function clear(view, from, to, props) {
+      const current = view.state.field(field);
+      const next = (0, import_style_layer.clearRangeStyle)(current, from, to, props);
+      if (sameRanges(next, current)) return false;
+      view.dispatch({ effects: setStylesEffect.of(next) });
+      emit(next);
+      return true;
+    }
+    function setStyles(view, styles) {
+      const current = view.state.field(field);
+      const next = (0, import_style_layer.normalizeRanges)(styles);
+      if (sameRanges(next, current)) return;
+      view.dispatch({ effects: setStylesEffect.of(next) });
+      emit(next);
+    }
+    function styleAt(view, from, to) {
+      const ranges = view.state.field(field);
+      const target = ranges.filter((range) => range.from <= to && range.to >= from);
+      if (!target.length) return {};
+      let style = {};
+      for (const range of target) style = { ...style, ...range.style };
+      return style;
+    }
+    return {
+      field,
+      extensions: [field, alignPlugin],
+      apply,
+      toggle,
+      clear,
+      setStyles,
+      getStyles: (view) => view.state.field(field),
+      styleAt,
+      sameRanges
+    };
+  }
+
   // src/editor/index.js
+  var styleLayerApi = __toESM(require_style_layer());
   var refreshEffect = StateEffect.define();
   var refreshImagesEffect = StateEffect.define();
   var refreshAnnotationsEffect = StateEffect.define();
@@ -28799,6 +29985,7 @@
     parent,
     content: content2 = "",
     rules = [],
+    initialStyles = [],
     onChange,
     onCursor,
     onContextMenu,
@@ -28810,6 +29997,7 @@
     onDropFiles,
     onPasteFiles,
     onFormatState,
+    onStylesChange,
     onOpenMention,
     getMentionNotes,
     pickMentionUrl,
@@ -29122,6 +30310,23 @@
     const quoteHighlight = createQuoteHighlight(symbolsRef);
     const mention = mentionExtension(onOpenMention, symbolsRef);
     const formatCommands = createFormatCommands({ getView: () => view });
+    const richApi3 = () => typeof window !== "undefined" ? window.InkRichText : null;
+    const currentRange = () => {
+      const sel = view.state.selection.main;
+      if (sel.from !== sel.to) return { from: sel.from, to: sel.to };
+      const line = view.state.doc.lineAt(sel.head);
+      const word = richApi3()?.findWordAt(line.text, sel.head - line.from);
+      return word ? { from: line.from + word.from, to: line.from + word.to } : { from: sel.head, to: sel.head };
+    };
+    const styleRange = (fn) => {
+      const range = currentRange();
+      return fn(range.from, range.to);
+    };
+    const styleField = createStyleField(initialStyles, {
+      onChange: (styles) => {
+        if (typeof onStylesChange === "function") onStylesChange(styles);
+      }
+    });
     const flashField = StateField.define({
       create: () => Decoration.none,
       update(value, transaction) {
@@ -29146,6 +30351,7 @@
       ...mention.extensions,
       imageDecorationsField({ resolveImage, onImageClick, docPathRef }),
       ...annotation.extensions,
+      ...styleField.extensions,
       flashField,
       annotationTransactionFilter(annotation.field),
       annotationEditFilter(annotation.field),
@@ -29303,35 +30509,37 @@
         {
           key: "Mod-b",
           run: () => {
-            formatCommands.toggleInline("strong");
+            styleRange((from, to) => styleField.toggle(view, from, to, "font-weight", "bold"));
             return true;
           }
         },
         {
           key: "Mod-i",
           run: () => {
-            formatCommands.toggleInline("em");
+            styleRange((from, to) => styleField.toggle(view, from, to, "font-style", "italic"));
             return true;
           }
         },
         {
           key: "Mod-u",
           run: () => {
-            formatCommands.setSpanStyle("text-decoration", "underline");
+            styleRange((from, to) => styleField.toggle(view, from, to, "text-decoration", "underline"));
             return true;
           }
         },
         {
           key: "Mod-Shift-x",
           run: () => {
-            formatCommands.toggleInline("strike");
+            styleRange((from, to) => styleField.toggle(view, from, to, "text-decoration", "line-through"));
             return true;
           }
         },
         {
           key: "Mod-e",
           run: () => {
-            formatCommands.toggleInline("code");
+            styleRange(
+              (from, to) => styleField.apply(view, from, to, { "font-family": "Consolas,'Cascadia Mono',monospace" })
+            );
             return true;
           }
         }
@@ -29369,7 +30577,20 @@
         }
         if (onFormatState && (update.selectionSet || update.docChanged)) {
           try {
-            onFormatState(formatCommands.getState());
+            const sel = update.state.selection.main;
+            const style = styleField.styleAt(view, Math.min(sel.from, sel.to), Math.max(sel.from, sel.to));
+            const base2 = formatCommands.getState();
+            onFormatState({
+              ...base2,
+              color: style.color || base2.color,
+              background: style["background-color"] || base2.background,
+              fontFamily: style["font-family"] || base2.fontFamily,
+              fontSize: style["font-size"] || base2.fontSize,
+              underline: style["text-decoration"] ? true : base2.underline,
+              strong: style["font-weight"] === "bold" ? true : base2.strong,
+              em: style["font-style"] === "italic" ? true : base2.em,
+              strike: (style["text-decoration"] || "").includes("line-through") ? true : base2.strike
+            });
           } catch (_) {
           }
         }
@@ -29502,11 +30723,50 @@
       clearFormat() {
         formatCommands.clearFormat();
       },
+      getStyles() {
+        return styleField.getStyles(view);
+      },
+      setStyles(styles) {
+        styleField.setStyles(view, styles);
+      },
+      applyStyle(from, to, style) {
+        return styleField.apply(view, from, to, style);
+      },
+      toggleStyle(from, to, prop, value) {
+        return styleField.toggle(view, from, to, prop, value);
+      },
+      clearStyle(from, to, props) {
+        return styleField.clear(view, from, to, props);
+      },
       setAlign(value) {
-        formatCommands.setAlign(value);
+        const align = ["left", "center", "right", "justify"].includes(value) ? value : "";
+        const sel = view.state.selection.main;
+        const from = view.state.doc.lineAt(sel.from).from;
+        const to = view.state.doc.lineAt(sel.head).to;
+        if (align) styleField.apply(view, from, to, { "text-align": align });
+        else styleField.clearStyle(view, from, to, ["text-align"]);
+      },
+      styleAt(from, to) {
+        return styleField.styleAt(view, from, to);
+      },
+      getWordRange() {
+        return currentRange();
       },
       getFormatState() {
-        return formatCommands.getState();
+        const sel = view.state.selection.main;
+        const style = styleField.styleAt(view, Math.min(sel.from, sel.to), Math.max(sel.from, sel.to));
+        const base2 = formatCommands.getState();
+        return {
+          ...base2,
+          color: style.color || base2.color,
+          background: style["background-color"] || base2.background,
+          fontFamily: style["font-family"] || base2.fontFamily,
+          fontSize: style["font-size"] || base2.fontSize,
+          underline: style["text-decoration"] ? true : base2.underline,
+          strong: style["font-weight"] === "bold" ? true : base2.strong,
+          em: style["font-style"] === "italic" ? true : base2.em,
+          strike: (style["text-decoration"] || "").includes("line-through") ? true : base2.strike
+        };
       },
       setActiveAnnotation(id2) {
         const next = id2 ? String(id2) : null;
@@ -29769,4 +31029,5 @@
     };
   }
   window.createInkEditor = createInkEditor;
+  if (typeof window !== "undefined") window.InkStyleLayer = styleLayerApi;
 })();

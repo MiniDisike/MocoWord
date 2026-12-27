@@ -733,6 +733,11 @@ function syncAppearanceControls() {
   if (resetMetaBtn) resetMetaBtn.disabled = !state.settings.storage?.metaPath;
   const autoUpdate = $('#set-auto-update');
   if (autoUpdate) autoUpdate.checked = state.settings.updates?.autoCheck !== false;
+  if (!state.settings.dualCopies) state.settings.dualCopies = { txt: false, md: false };
+  const dualTxt = $('#dual-txt');
+  const dualMd = $('#dual-md');
+  if (dualTxt) dualTxt.checked = state.settings.dualCopies.txt === true;
+  if (dualMd) dualMd.checked = state.settings.dualCopies.md === true;
   setText($('#update-current-version'), state.version || '');
   setText($('#app-version'), state.version || '');
 }
@@ -2219,6 +2224,12 @@ function createEditor() {
     onDropFiles: handleEditorImageFiles,
     onPasteFiles: handleEditorImageFiles,
     onFormatState: applyFormatState,
+    onStylesChange: (styles) => {
+      const tab = activeTab();
+      if (!tab) return;
+      tab.styles = styles;
+      scheduleSave(tab);
+    },
     onOpenMention: openMention,
     getMentionNotes: () =>
       (state.notes || []).map((note) => ({
@@ -2720,6 +2731,38 @@ function scheduleSave(tab) {
   state.saveTimers.set(tab.docId, timer);
 }
 
+function fnv1a(text) {
+  let hash = 0x811c9dc5;
+  const value = String(text === undefined || text === null ? '' : text);
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function dualCopyEnabled(tab) {
+  const settings = state.settings?.dualCopies || {};
+  return /\.txt$/i.test(tab?.meta?.path || '') ? settings.txt === true : settings.md === true;
+}
+
+async function ensureStyledCopies(tab) {
+  if (!tab || state.readOnly) return;
+  if (!dualCopyEnabled(tab)) {
+    tab.dualHash = null;
+    return;
+  }
+  const hash = fnv1a(`${tab.content}\u0000${JSON.stringify(tab.styles || [])}`);
+  if (tab.dualHash === hash) return;
+  const result = await bridge.saveStyledCopy({
+    docId: tab.docId,
+    content: tab.content,
+    styles: tab.styles || [],
+  });
+  if (result && !result.error) tab.dualHash = hash;
+  else if (result) toast(result.message || '另存副本失败', { type: 'error', duration: 4000 });
+}
+
 async function saveTab(tab, { silent = false, force = false } = {}) {
   if (!tab) return true;
   if (state.readOnly) {
@@ -2744,6 +2787,7 @@ async function saveTab(tab, { silent = false, force = false } = {}) {
   const request = bridge.writeDoc({
     docId: tab.docId,
     content: contentToSave,
+    styles: tab.styles || [],
     encoding: tab.encoding || 'utf8',
     eol: tab.eol || '\n',
     bom: tab.bom === true,
@@ -2790,6 +2834,7 @@ async function saveTab(tab, { silent = false, force = false } = {}) {
       else setSaveStatus(`已保存 ${nowLabel()}`, 'saved');
     }
     refreshActiveMeta();
+    await ensureStyledCopies(tab);
     return true;
   } catch (err) {
     tab.saveInFlight = null;
@@ -3145,7 +3190,7 @@ function applyWorkspace(data) {
   } else {
     if (emptyTitle) setText(emptyTitle, '把故事写进安静里');
     if (emptyText) setText(emptyText, '从左侧选择一篇章节，或新建一篇文档。');
-    if (emptyBtn) setText(emptyBtn, '新建第一章');
+    if (emptyBtn) setText(emptyBtn, '新建 txt');
   }
   if (data.type === 'vault') {
     toast(
@@ -3308,6 +3353,19 @@ function toggleNotesPanel() {
   else showInspector('notes');
 }
 
+function openDocTracked(docId) {
+  const row = $(`.tree-row[data-doc-id="${docId}"]`);
+  if (!row) return openDoc(docId);
+  if (row.querySelector('.tree-progress')) return openDoc(docId);
+  row.classList.add('loading');
+  const bar = h('span', { class: 'tree-progress', 'aria-hidden': 'true' }, h('i'));
+  row.appendChild(bar);
+  return openDoc(docId).finally(() => {
+    bar.remove();
+    row.classList.remove('loading');
+  });
+}
+
 function renderTree() {
   const root = $('#file-tree');
   setHTML(root, '');
@@ -3394,8 +3452,9 @@ function renderTree() {
           h('span', { class: 'type-dot' }),
           h('span', { class: 'tree-name' }, displayTreeName(node.name))
         );
-        const meta = state.docs[node.docId]?.wordCount;
-        if (meta) row.appendChild(h('span', { class: 'tree-meta' }, formatCount(meta)));
+        const meta = state.docs[node.docId];
+        if (meta && meta.indexed === false) row.appendChild(h('span', { class: 'tree-meta' }, '—'));
+        else if (meta?.wordCount) row.appendChild(h('span', { class: 'tree-meta' }, formatCount(meta.wordCount)));
         if (active && (state.notes || []).length) {
           const noteBtn = h(
             'span',
@@ -3421,7 +3480,7 @@ function renderTree() {
         }
         row.addEventListener('click', () => {
           if (state.treeDrag && Date.now() < (state.treeDrag.suppressClickUntil || 0)) return;
-          openDoc(node.docId);
+          openDocTracked(node.docId);
         });
         row.addEventListener('dragstart', (event) => {
           if (state.treeMoving) {
@@ -3596,11 +3655,18 @@ function renderChapterList() {
   }
   const groups = chapterGroups();
   const total = groups.reduce((sum, group) => sum + group.docs.length, 0);
-  const words = groups.reduce(
-    (sum, group) => sum + group.docs.reduce((acc, doc) => acc + (Number(doc.wordCount) || 0), 0),
-    0
+  let words = 0;
+  let unindexed = 0;
+  for (const group of groups) {
+    for (const doc of group.docs) {
+      if (doc.indexed === false) unindexed += 1;
+      else words += Number(doc.wordCount) || 0;
+    }
+  }
+  setText(
+    $('#chapter-count'),
+    `${formatCount(total)} 章 · ${formatCount(words)} 字${unindexed ? ` · 另 ${unindexed} 篇待统计` : ''}`
   );
-  setText($('#chapter-count'), `${formatCount(total)} 章 · ${formatCount(words)} 字`);
   if (!total) {
     if (empty) empty.hidden = false;
     return;
@@ -3612,12 +3678,17 @@ function renderChapterList() {
       class: 'chapter-group',
       dataset: { volumeId: group.id },
     });
-    const groupWords = group.docs.reduce((sum, doc) => sum + (Number(doc.wordCount) || 0), 0);
+    const groupWords = group.docs.reduce((sum, doc) => sum + (doc.indexed === false ? 0 : Number(doc.wordCount) || 0), 0);
+    const groupUnindexed = group.docs.filter((doc) => doc.indexed === false).length;
     const head = h(
       'div',
       { class: 'chapter-group-head', title: group.volume?.folder || '' },
       h('strong', null, group.title),
-      h('span', { class: 'chapter-group-meta' }, `${group.docs.length} 章 · ${formatCount(groupWords)} 字`)
+      h(
+        'span',
+        { class: 'chapter-group-meta' },
+        `${group.docs.length} 章 · ${formatCount(groupWords)} 字${groupUnindexed ? ` · 待统计 ${groupUnindexed}` : ''}`
+      )
     );
     wrapper.appendChild(head);
     if (!group.docs.length) {
@@ -3641,7 +3712,7 @@ function renderChapterList() {
         h('span', { class: 'chapter-drag-handle' }, '⋮⋮'),
         h('span', { class: 'chapter-index' }, String(index)),
         h('span', { class: 'chapter-name' }, doc.title || '未命名章节'),
-        h('span', { class: 'chapter-meta' }, `${formatCount(doc.wordCount || 0)} 字`)
+        h('span', { class: 'chapter-meta' }, doc.indexed === false ? '—' : `${formatCount(doc.wordCount || 0)} 字`)
       );
       row.addEventListener('click', () => {
         if (Date.now() < (state.chapterDrag?.suppressClickUntil || 0)) return;
@@ -4059,6 +4130,20 @@ async function openDoc(docId, options = {}) {
   }
   const content = data.content || '';
   const sidecarWarnings = Array.isArray(data.sidecarWarnings) ? data.sidecarWarnings : [];
+  let styles = Array.isArray(data.styles) ? data.styles : [];
+  let migratedLegacy = false;
+  const metaDoc = state.docs[docId];
+  if (metaDoc && /\.txt$/i.test(metaDoc.path || '') && /<span\b|<\/span>/i.test(content)) {
+    const layer = window.InkStyleLayer;
+    if (layer && typeof layer.migrateRichToStyles === 'function') {
+      const result = layer.migrateRichToStyles(content);
+      if (result.changed) {
+        content = result.content;
+        styles = result.styles;
+        migratedLegacy = true;
+      }
+    }
+  }
   const unplaced = sidecarWarnings.find((item) => item.code === 'sidecar-unplaced');
   if (unplaced) {
     toast(trFormat('{0} 条标记因正文被外部修改而暂未定位；它们仍保存在旁车资料中，不会丢失。', [unplaced.count]), {
@@ -4076,6 +4161,7 @@ async function openDoc(docId, options = {}) {
     meta: { ...meta, ...(data.doc || {}) },
     title: meta.title || data.doc?.title || '未命名',
     content,
+    styles,
     savedContent: content,
     savedWordCount: countWords(content),
     diskHash: data.hash || null,
@@ -4083,14 +4169,32 @@ async function openDoc(docId, options = {}) {
     encoding: data.encoding || 'utf8',
     bom: data.bom === true,
     dirty: false,
+    dualHash: null,
     savedAt: '',
     scroll: 0,
   };
   state.tabs.push(tab);
+  if (migratedLegacy) await saveTab(tab, { silent: true, force: true });
   if (state.tabs.length > 30) {
     toast('已打开 30 个标签。关闭不用的标签可以保持流畅。', { duration: 4200 });
   }
   await activateTab(docId, options);
+  const updated = await bridge.touchDocMeta(docId, content, {
+    encoding: data.encoding,
+    eol: data.eol,
+    bom: data.bom === true,
+  });
+  if (updated && updated.id) {
+    state.docs[docId] = { ...(state.docs[docId] || {}), ...updated };
+    const row = $(`.tree-row[data-doc-id="${docId}"]`);
+    if (row) {
+      const metaEl = row.querySelector('.tree-meta');
+      if (metaEl) metaEl.textContent = formatCount(updated.wordCount);
+      else row.appendChild(h('span', { class: 'tree-meta' }, formatCount(updated.wordCount)));
+    }
+    const chapterRow = $(`.chapter-row[data-doc-id="${docId}"] .chapter-meta`);
+    if (chapterRow) chapterRow.textContent = `${formatCount(updated.wordCount)} 字`;
+  }
 }
 
 async function exportActiveDocBundle() {
@@ -4178,6 +4282,7 @@ async function activateTab(docId, options = {}) {
   state.activeId = docId;
   state.suppressChange = true;
   state.editor.setDoc(tab.content);
+  state.editor.setStyles(tab.styles || []);
   state.suppressChange = false;
   state.editor.setDocContext({ docPath: tab.meta?.path || state.docs[docId]?.path || '', docId });
   state.editor.setReadOnly(state.readOnly);
@@ -5047,6 +5152,7 @@ async function processExternalQueue() {
           const result = await bridge.writeDoc({
             docId: tab.docId,
             content: tab.content,
+            styles: tab.styles || [],
             encoding: tab.encoding || 'utf8',
             eol: tab.eol || '\n',
             bom: tab.bom === true,
@@ -12598,6 +12704,30 @@ function defaultParentFolder() {
   return '';
 }
 
+async function createUntitledTxt() {
+  if (!state.workspace) {
+    toast('请先打开一个工作区', { type: 'error' });
+    return;
+  }
+  if (state.workspace.fileOnly) {
+    openVaultFilesModal();
+    return;
+  }
+  const current = activeDoc();
+  const parent =
+    current && current.type === 'chapter' && current.path.includes('/')
+      ? current.path.slice(0, current.path.lastIndexOf('/'))
+      : '';
+  const result = await bridge.createDoc({ parent, name: '无标题.txt', type: 'chapter' });
+  if (result?.error) {
+    toast(result.message || '创建失败', { type: 'error' });
+    return;
+  }
+  const data = await refreshWorkspaceState();
+  if (data) await openDoc(result.doc.id);
+  toast('已创建 txt；可在文件列表中重命名', { type: 'success', duration: 2400 });
+}
+
 function openNewDocModal(parentHint = null) {
   if (!state.workspace) {
     toast('请先打开一个工作区', { type: 'error' });
@@ -16537,22 +16667,22 @@ function bindHeaderEvents() {
   });
   $('#btn-new-doc').addEventListener('click', () => {
     if (!state.workspace) return openCreateWorkspaceModal('normal');
-    openNewDocModal();
+    createUntitledTxt();
   });
   $('#fmt-bold').addEventListener('click', () => {
-    if (activeTab()) state.editor.toggleInline('strong');
+    if (activeTab()) toggleStyle('font-weight', 'bold');
   });
   $('#fmt-italic').addEventListener('click', () => {
-    if (activeTab()) state.editor.toggleInline('em');
+    if (activeTab()) toggleStyle('font-style', 'italic');
   });
   $('#fmt-underline').addEventListener('click', () => {
-    if (activeTab()) state.editor.setSpanStyle('text-decoration', 'underline');
+    if (activeTab()) toggleStyle('text-decoration', 'underline');
   });
   $('#fmt-strike').addEventListener('click', () => {
-    if (activeTab()) state.editor.toggleInline('strike');
+    if (activeTab()) toggleStyle('text-decoration', 'line-through');
   });
   $('#fmt-code').addEventListener('click', () => {
-    if (activeTab()) state.editor.toggleInline('code');
+    if (activeTab()) toggleStyle('font-family', "Consolas,'Cascadia Mono',monospace");
   });
   const formatToggle = $('#btn-format-toggle');
   const applyFormatCollapsed = (collapsed) => {
@@ -16583,6 +16713,21 @@ function bindHeaderEvents() {
     if (!activeTab()) return;
     openAlignPopover(event.currentTarget);
   });
+  function styleSelection(patch) {
+    const range = state.editor.getWordRange();
+    state.editor.applyStyle(range.from, range.to, patch);
+  }
+
+  function toggleStyle(prop, value) {
+    const range = state.editor.getWordRange();
+    state.editor.toggleStyle(range.from, range.to, prop, value);
+  }
+
+  function clearStyle(props) {
+    const range = state.editor.getWordRange();
+    state.editor.clearStyle(range.from, range.to, props);
+  }
+
   $('#fmt-color').addEventListener('click', (event) => {
     if (!activeTab()) return;
     const rich = richTextApi();
@@ -16590,7 +16735,7 @@ function bindHeaderEvents() {
       title: '文字颜色',
       presets: rich ? rich.COLOR_PRESETS : [],
       initial: state.editor.getFormatState?.()?.color || '#c8402f',
-      onPick: (value) => state.editor.setSpanStyle('color', value),
+      onPick: (value) => styleSelection({color: value}),
     });
   });
   $('#fmt-highlight').addEventListener('click', (event) => {
@@ -16600,7 +16745,7 @@ function bindHeaderEvents() {
       title: '高亮',
       presets: rich ? rich.HIGHLIGHT_PRESETS : [],
       initial: state.editor.getFormatState?.()?.background || '#fff3a3',
-      onPick: (value) => state.editor.setSpanStyle('background-color', value),
+      onPick: (value) => styleSelection({'background-color': value}),
     });
   });
   $('#fmt-font').addEventListener('change', (event) => {
@@ -16608,16 +16753,17 @@ function bindHeaderEvents() {
     const value = event.target.value.trim();
     const rich = richTextApi();
     const known = rich?.FONT_FAMILIES.find((font) => font.label === value || font.stack === value);
-    state.editor.setSpanStyle('font-family', known ? known.stack : value);
+    styleSelection({'font-family': known ? known.stack : value});
   });
   $('#fmt-size').addEventListener('change', (event) => {
     if (!activeTab()) return;
     const size = Math.round(Number(String(event.target.value).replace(/[^\d.]/g, '')));
-    state.editor.setSpanStyle('font-size', Number.isFinite(size) && size > 0 ? `${size}px` : '');
+    styleSelection({'font-size': Number.isFinite(size) && size > 0 ? `${size}px` : ''});
   });
   setupFmtCombo();
   $('#fmt-clear').addEventListener('click', () => {
-    if (activeTab()) state.editor.clearFormat();
+    if (!activeTab()) return;
+    clearStyle(['color', 'background-color', 'font-weight', 'font-style', 'text-decoration', 'font-family', 'font-size']);
   });
   $('#fmt-h2').addEventListener('click', () => {
     if (!activeTab()) return;
@@ -16718,8 +16864,12 @@ function bindHeaderEvents() {
   });
   $('#btn-empty-new').addEventListener('click', () => {
   if (state.workspace?.fileOnly) openVaultFilesModal();
-  else openNewDocModal();
+  else createUntitledTxt();
 });
+  $('#btn-empty-chapter').addEventListener('click', () => {
+    if (state.workspace?.fileOnly) return;
+    openNewDocModal();
+  });
 }
 
 function bindSidebarEvents() {
@@ -17056,6 +17206,14 @@ function bindAppearanceEvents() {
   });
   $('#set-auto-update')?.addEventListener('change', (event) => {
     state.settings.updates = { ...(state.settings.updates || {}), autoCheck: event.target.checked };
+    scheduleSettingsSave();
+  });
+  $('#dual-txt')?.addEventListener('change', (event) => {
+    state.settings.dualCopies = { ...(state.settings.dualCopies || {}), txt: event.target.checked };
+    scheduleSettingsSave();
+  });
+  $('#dual-md')?.addEventListener('change', (event) => {
+    state.settings.dualCopies = { ...(state.settings.dualCopies || {}), md: event.target.checked };
     scheduleSettingsSave();
   });
   $('#btn-check-update')?.addEventListener('click', () => {
@@ -17546,7 +17704,7 @@ function handleGlobalKeydown(event) {
   }
   if (mod && key === 'n') {
     event.preventDefault();
-    if (state.workspace) openNewDocModal();
+    if (state.workspace) createUntitledTxt();
     return;
   }
   if (mod && key === 'w') {
