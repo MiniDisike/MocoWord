@@ -10716,7 +10716,8 @@ function handleMenuCommand(command) {
       openWorkspaceDialog();
       break;
     case 'new-doc':
-      openNewDocModal();
+      if (!state.workspace) return openCreateWorkspaceModal('normal');
+      createUntitledTxt();
       break;
     case 'save':
       saveActiveTabNow();
