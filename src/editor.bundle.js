@@ -990,15 +990,12 @@
         const bold = norm["font-weight"] === "bold";
         const italic = norm["font-style"] === "italic";
         const strike = (norm["text-decoration"] || "").includes("line-through");
-        const underline = (norm["text-decoration"] || "").includes("underline");
-        const css2 = styleToCss2(norm);
-        const mark = `${bold ? "**" : ""}${italic ? "*" : ""}${strike ? "~~" : ""}`;
-        const unmark = `${strike ? "~~" : ""}${italic ? "*" : ""}${bold ? "**" : ""}`;
-        if (css2 || underline) {
-          const styleAttr = css2 || "text-decoration:underline";
-          return { open: `<span style="${styleAttr}">${mark}`, close: `${unmark}</span>`, plain: false };
-        }
-        return { open: mark, close: unmark, plain: mark === "" };
+        const highlight = Boolean(
+          norm["background-color"] && norm["background-color"] !== "transparent" && norm["background-color"] !== "rgba(0, 0, 0, 0)"
+        );
+        const open = `${bold ? "**" : ""}${italic ? "*" : ""}${strike ? "~~" : ""}${highlight ? "==" : ""}`;
+        const close = `${highlight ? "==" : ""}${strike ? "~~" : ""}${italic ? "*" : ""}${bold ? "**" : ""}`;
+        return { open, close, plain: open === "" };
       }
       function renderStyledMarkdown(text, ranges) {
         const source = toText(text);
