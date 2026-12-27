@@ -16669,6 +16669,10 @@ function bindHeaderEvents() {
     if (!state.workspace) return openCreateWorkspaceModal('normal');
     createUntitledTxt();
   });
+  $('#btn-tool-new').addEventListener('click', () => {
+    if (!state.workspace) return openCreateWorkspaceModal('normal');
+    createUntitledTxt();
+  });
   $('#fmt-bold').addEventListener('click', () => {
     if (activeTab()) toggleStyle('font-weight', 'bold');
   });

@@ -450,6 +450,21 @@ const READ_STYLES = "window.activeTab() ? window.activeTab().styles : []";
     assert.notStrictEqual(secondTxt.meta.path, firstTxt.meta.path, '同名应自动编号');
     assert.match(secondTxt.meta.path, /\.txt$/, '空区域新建文件默认应为 txt');
 
+    await app.click('#btn-tool-new');
+    await app.waitFor(
+      "window.activeTab() && /无标题[^/]*\\.txt$/.test(window.activeTab().meta.path || '') && window.activeTab().meta.path !== " + JSON.stringify(firstTxt.meta.path) + " && window.activeTab().meta.path !== " + JSON.stringify(secondTxt.meta.path),
+      8000,
+      '编辑区工具栏新建 txt'
+    );
+    const thirdTxt = await app.evaluate('window.activeTab()');
+    assert.strictEqual(thirdTxt.content, '', '工具栏新建 txt 应为空正文');
+    assert.match(thirdTxt.meta.path, /\.txt$/, '工具栏新建文件默认应为 txt');
+    assert.strictEqual(
+      await app.evaluate(`!!document.querySelector('input[placeholder="例如：第三章 雪夜"]')`),
+      false,
+      '工具栏新建文件也不应弹出命名弹窗'
+    );
+
     const targetId = secondTxt.docId;
     await app.evaluate(`closeTab(${JSON.stringify(targetId)})`);
     await sleep(200);
