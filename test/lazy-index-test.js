@@ -43,6 +43,11 @@ async function removeDir(dir) {
     assert(newDocs.every((doc) => doc.wordCount === 0), '未读正文的字数应为 0');
     const target = chapterTexts.find((doc) => doc.path.endsWith('章007.txt'));
     assert(target, '目标文件应在索引中');
+    assert.strictEqual(
+      ws.getPublicState().docs[target.id].indexed,
+      false,
+      '公共状态应暴露未索引标记，供界面显示待统计'
+    );
 
     const started = Date.now();
     const data = await ws.readDoc(target.id);
@@ -58,6 +63,7 @@ async function removeDir(dir) {
     assert(updated, '应返回更新后的文档元数据');
     assert.strictEqual(updated.wordCount > 0, true, '打开后应计算字数');
     assert.strictEqual(ws.manifest.docs[target.id].indexed, true, '打开后应标记已索引');
+    assert.strictEqual(ws.getPublicState().docs[target.id].indexed, true, '打开后公共状态应标记已索引');
     assert.strictEqual(ws.manifest.docs[target.id].title, '章007');
 
     const created = await ws.createDoc({ parent: '', name: '无标题.txt', type: 'chapter' });

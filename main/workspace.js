@@ -164,6 +164,11 @@ function safeCommentJson(obj) {
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e');
 }
+function isAssetRelPath(rel) {
+  const value = String(rel || '');
+  if (!value) return false;
+  return value === 'assets' || value.startsWith('assets/') || /(^|\/)assets(\/|$)/.test(value);
+}
 function stripInkComments(text) {
   
   return annotations
@@ -432,6 +437,7 @@ class BaseWorkspace {
     this._watchManifest = false;
     this._watchCallback = null;
     this._sidecarPending = new Map();
+    this._nestedAssetMetaCache = new Map();
   }
 
   ensureWritable() {
@@ -620,16 +626,65 @@ class BaseWorkspace {
       }
       throw err;
     }
+    return prepared;
   }
 
-  markSelfWrite(rel, hash = null, ms = 5000) {
+  markSelfWrite(rel, hash = null, ms = 5000, textHash = null) {
+    const value = normalizeRel(rel);
+    if (value) {
+      this._selfWrites.set(value, {
+        expires: ms > 0 ? Date.now() + ms : Infinity,
+        hash: typeof hash === 'string' ? hash : null,
+        textHash: typeof textHash === 'string' ? textHash : null,
+        pending: false,
+      });
+    }
+  }
+
+  markSelfWritePending(rel, hash = null, ms = 5 * 60 * 1000, textHash = null) {
     const value = normalizeRel(rel);
     if (value) {
       this._selfWrites.set(value, {
         expires: Date.now() + ms,
         hash: typeof hash === 'string' ? hash : null,
+        textHash: typeof textHash === 'string' ? textHash : null,
+        pending: true,
       });
     }
+  }
+
+  clearSelfWrite(rel) {
+    const value = normalizeRel(rel);
+    if (value) this._selfWrites.delete(value);
+  }
+
+  // True when the given on-disk hashes still describe our own latest write.
+  // Once an external program changes the file, neither hash matches anymore.
+  isOwnWriteHash(rel, rawHash = null, textHash = null) {
+    const value = normalizeRel(rel);
+    const entry = value ? this._selfWrites.get(value) : null;
+    if (!entry || entry.pending || entry.expires < Date.now()) return false;
+    if (rawHash && entry.hash && rawHash === entry.hash) return true;
+    if (textHash && entry.textHash && textHash === entry.textHash) return true;
+    return false;
+  }
+
+  // Watch events can arrive while an atomic write is between deleting the old
+  // target and renaming the temp file into place. Mark the write as in-flight
+  // before touching disk and keep the content hash afterwards, so late watcher
+  // events for our own writes are never mistaken for external modifications.
+  async writeSelfTracked(rel, hash, writer, textHash = null) {
+    const value = normalizeRel(rel);
+    const previous = value ? this._selfWrites.get(value) : null;
+    this.markSelfWritePending(rel, hash, 5 * 60 * 1000, textHash);
+    try {
+      await writer();
+    } catch (err) {
+      if (value && previous && previous.expires >= Date.now()) this._selfWrites.set(value, previous);
+      else this.clearSelfWrite(rel);
+      throw err;
+    }
+    this.markSelfWrite(rel, hash, 0, textHash);
   }
 
   markSelfWritePrefix(rel, ms = 5000) {
@@ -662,6 +717,7 @@ class BaseWorkspace {
       if (entry) this._selfWrites.delete(value);
       return this.isSelfWrite(value);
     }
+    if (entry.pending) return true;
     if (!entry.hash) return this.isSelfWrite(value);
     try {
       const buffer = await fsp.readFile(safeJoin(this.root, value));
@@ -669,8 +725,14 @@ class BaseWorkspace {
       if (hash === entry.hash) return true;
       this._selfWrites.delete(value);
       return false;
-    } catch (_) {
-      return false;
+    } catch (err) {
+      if (err && (err.code === 'ENOENT' || err.code === 'ENOTFOUND')) {
+        this._selfWrites.delete(value);
+        return false;
+      }
+      // A transient sharing/lock error while reading our own file should not
+      // turn our own write into an external-change notification.
+      return true;
     }
   }
 
@@ -737,7 +799,7 @@ class BaseWorkspace {
           const stat = await fsp.stat(safeJoin(this.root, rel));
           if (stat.isDirectory()) continue;
         } catch (_) {
-          if (!this.findDocByPath(rel) && !rel.startsWith('assets/')) continue;
+          if (!this.findDocByPath(rel) && !isAssetRelPath(rel)) continue;
         }
         changedPaths.push(rel);
       }
@@ -759,7 +821,7 @@ class BaseWorkspace {
       let needsRescan = false;
       for (const rel of changedPaths) {
         if (needsRescan) break;
-        if (this.findDocByPath(rel) || rel.startsWith('assets/')) continue;
+        if (this.findDocByPath(rel) || isAssetRelPath(rel)) continue;
         try {
           const stat = await fsp.stat(safeJoin(this.root, rel));
           if (stat.isFile() && isTextFile(rel)) needsRescan = true;
@@ -768,7 +830,19 @@ class BaseWorkspace {
           
         }
       }
-      const assetChanged = changedPaths.some((rel) => rel.startsWith('assets/'));
+      if (!needsRescan) {
+        for (const rel of changedPaths) {
+          if (!isAssetRelPath(rel) || rel === 'assets' || rel.startsWith('assets/')) continue;
+          const match = /^(.*\/assets)(?:\/|$)/.exec(rel);
+          const base = match ? match[1] : '';
+          if (base && !(this.manifest.folders || []).includes(base)) {
+            needsRescan = true;
+            break;
+          }
+        }
+      }
+      const assetChanged = changedPaths.some((rel) => isAssetRelPath(rel));
+      if (assetChanged) this._nestedAssetMetaCache.clear();
       try {
         this._watchCallback({
           paths: changedPaths,
@@ -1067,6 +1141,7 @@ class BaseWorkspace {
         order: doc.order || 0,
         wordCount: doc.wordCount || 0,
         updatedAt: doc.updatedAt || doc.createdAt,
+        indexed: doc.indexed !== false,
       };
     }
     return {
@@ -1538,10 +1613,16 @@ class BaseWorkspace {
           const encoding = 'utf8';
           const eol = '\n';
           const bom = false;
-          await this.writeDocFile(doc, remapped.content, { encoding, eol, bom });
+          const prepared = await this.writeDocFile(doc, remapped.content, { encoding, eol, bom });
           doc.wordCount = countWords(remapped.content);
           doc.updatedAt = nowIso();
-          this._cache.set(doc.id, { content: remapped.content, encoding, eol, bom });
+          this._cache.set(doc.id, {
+            content: remapped.content,
+            encoding,
+            eol,
+            bom,
+            styles: Array.isArray(prepared?.payload?.styles) ? prepared.payload.styles : [],
+          });
           const report = created.find((item) => item.docId === doc.id);
           if (report) report.annotationsRefsRemapped = remapped.updated;
           remappedAny = true;
@@ -1807,7 +1888,16 @@ class BaseWorkspace {
       }
       const diskHash = disk ? hashText(disk.content) : null;
       const contentHash = hashText(content);
-      if (baseHash && !force && diskHash !== null && diskHash !== baseHash && diskHash !== contentHash) {
+      const ownWrite =
+        disk && diskHash !== null && this.isOwnWriteHash(doc.path, disk.rawHash || null, diskHash);
+      if (
+        baseHash &&
+        !force &&
+        diskHash !== null &&
+        diskHash !== baseHash &&
+        diskHash !== contentHash &&
+        !ownWrite
+      ) {
         const err = new Error('磁盘上的文件已被外部修改，保存已暂停');
         err.code = 'external-conflict';
         err.diskContent = disk.content;
@@ -1815,7 +1905,8 @@ class BaseWorkspace {
         throw err;
       }
     }
-    await this.writeDocFile(doc, content, { encoding, eol, bom, styles });
+    const prepared = await this.writeDocFile(doc, content, { encoding, eol, bom, styles });
+    const savedStyles = Array.isArray(prepared?.payload?.styles) ? prepared.payload.styles : [];
     doc.encoding = encoding;
     doc.eol = eol;
     doc.bom = bom;
@@ -1829,7 +1920,7 @@ class BaseWorkspace {
         if (note) note.title = nextTitle;
       }
     }
-    this._cache.set(docId, { content, encoding, eol, bom, styles: Array.isArray(styles) ? styles : [] });
+    this._cache.set(docId, { content, encoding, eol, bom, styles: savedStyles });
     await this.maybeAutoVersion(doc, content);
     this.touchManifest();
     await this.saveManifest();
@@ -1850,11 +1941,19 @@ class BaseWorkspace {
     const clean = isTxt ? content : layer.markdownToPlainText(content);
     const styled = layer.renderStyledMarkdown(content, styles);
     const written = [];
+    const sha = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
+    const rootRel = (abs) => normalizeRel(path.relative(this.root, abs));
     if (path.resolve(cleanPath) !== path.resolve(this.absoluteDocPath(doc.path))) {
-      await atomicWriteFile(cleanPath, Buffer.from(clean, 'utf8'));
+      const cleanBuffer = Buffer.from(clean, 'utf8');
+      await this.writeSelfTracked(rootRel(cleanPath), sha(cleanBuffer), () =>
+        atomicWriteFile(cleanPath, cleanBuffer), hashText(clean)
+      );
       written.push(cleanPath);
     }
-    await atomicWriteFile(styledPath, Buffer.from(styled, 'utf8'));
+    const styledBuffer = Buffer.from(styled, 'utf8');
+    await this.writeSelfTracked(rootRel(styledPath), sha(styledBuffer), () =>
+      atomicWriteFile(styledPath, styledBuffer), hashText(styled)
+    );
     written.push(styledPath);
     return { cleanPath, styledPath, written };
   }
@@ -1908,7 +2007,7 @@ class BaseWorkspace {
       if (/^#\s+\S/m.test(content)) {
         const nextContent = renameTitleHeading(content, newTitle);
         if (nextContent !== content) {
-          await this.writeDocFile(doc, nextContent, {
+          const prepared = await this.writeDocFile(doc, nextContent, {
             encoding: doc.encoding || 'utf8',
             eol: doc.eol || '\n',
             bom: doc.bom === true,
@@ -1918,6 +2017,7 @@ class BaseWorkspace {
             encoding: doc.encoding || 'utf8',
             eol: doc.eol || '\n',
             bom: doc.bom === true,
+            styles: Array.isArray(prepared?.payload?.styles) ? prepared.payload.styles : [],
           });
           content = nextContent;
         }
@@ -2247,7 +2347,7 @@ class BaseWorkspace {
     const block = this.termBlock(mention, entity);
     const researchContent = await this.readDocContent(researchDoc.id);
     const nextContent = this.appendChapterBlock(researchContent, sourceDoc, block);
-    await this.writeDocFile(researchDoc, nextContent, {
+    const prepared = await this.writeDocFile(researchDoc, nextContent, {
       encoding: researchDoc.encoding || 'utf8',
       eol: researchDoc.eol || '\n',
       bom: researchDoc.bom === true,
@@ -2260,6 +2360,7 @@ class BaseWorkspace {
       encoding: researchDoc.encoding || 'utf8',
       eol: researchDoc.eol || '\n',
       bom: researchDoc.bom === true,
+      styles: Array.isArray(prepared?.payload?.styles) ? prepared.payload.styles : [],
     });
     this.touchManifest();
     await this.saveManifest();
@@ -2612,7 +2713,7 @@ class BaseWorkspace {
     this.manifest.notes.unshift(note);
     const linkContent = await this.readDocContent(targetResearch.id);
     const next = this.appendNoteLink(linkContent, targetResearch, note, doc);
-    await this.writeDocFile(targetResearch, next, {
+    const prepared = await this.writeDocFile(targetResearch, next, {
       encoding: targetResearch.encoding || 'utf8',
       eol: targetResearch.eol || '\n',
       bom: targetResearch.bom === true,
@@ -2622,6 +2723,7 @@ class BaseWorkspace {
       encoding: targetResearch.encoding || 'utf8',
       eol: targetResearch.eol || '\n',
       bom: targetResearch.bom === true,
+      styles: Array.isArray(prepared?.payload?.styles) ? prepared.payload.styles : [],
     });
     targetResearch.wordCount = countWords(next);
     this.touchManifest();
@@ -2673,7 +2775,7 @@ class BaseWorkspace {
         const content = await this.readDocContent(doc.id);
         const next = content.replace(/^#\s+.*$/m, `# ${nextTitle}`);
         if (next !== content) {
-          await this.writeDocFile(doc, next, {
+          const prepared = await this.writeDocFile(doc, next, {
             encoding: doc.encoding || 'utf8',
             eol: doc.eol || '\n',
             bom: doc.bom === true,
@@ -2683,6 +2785,7 @@ class BaseWorkspace {
             encoding: doc.encoding || 'utf8',
             eol: doc.eol || '\n',
             bom: doc.bom === true,
+            styles: Array.isArray(prepared?.payload?.styles) ? prepared.payload.styles : [],
           });
           doc.title = nextTitle;
         }
@@ -3043,8 +3146,8 @@ class BaseWorkspace {
       for (const image of imageRefs.findImages(content)) {
         const rel = imageRefs.resolveImagePath(doc.path, image.src);
         if (!rel) continue;
-        const asset = this.assetByPath(rel);
-        if (asset) assetCandidates.set(asset.id, asset);
+        const asset = this.resolveAssetRecord(rel);
+        if (asset && !asset._inherited) assetCandidates.set(asset.id, asset);
       }
     }
     for (const asset of [...assetCandidates.values()]) {
@@ -3517,7 +3620,7 @@ class BaseWorkspace {
             next = next.split(`/${rename.from}`).join(`/${rename.to}`).split(rename.from).join(rename.to);
           }
           if (next !== content) {
-            await this.writeDocFile(doc, next, {
+            const prepared = await this.writeDocFile(doc, next, {
               encoding: doc.encoding || 'utf8',
               eol: doc.eol || '\n',
               bom: doc.bom === true,
@@ -3527,6 +3630,7 @@ class BaseWorkspace {
               encoding: doc.encoding || 'utf8',
               eol: doc.eol || '\n',
               bom: doc.bom === true,
+              styles: Array.isArray(prepared?.payload?.styles) ? prepared.payload.styles : [],
             });
           }
         }
@@ -3614,7 +3718,7 @@ class BaseWorkspace {
     const content = await this.readDocContent(research.id);
     if (content.includes(note.id)) return;
     const next = this.appendNoteLink(content, research, note, noteDoc);
-    await this.writeDocFile(research, next, {
+    const prepared = await this.writeDocFile(research, next, {
       encoding: research.encoding || 'utf8',
       eol: research.eol || '\n',
       bom: research.bom === true,
@@ -3626,6 +3730,7 @@ class BaseWorkspace {
       encoding: research.encoding || 'utf8',
       eol: research.eol || '\n',
       bom: research.bom === true,
+      styles: Array.isArray(prepared?.payload?.styles) ? prepared.payload.styles : [],
     });
   }
 
@@ -3916,6 +4021,7 @@ class BaseWorkspace {
       encoding: data.encoding || 'utf8',
       eol: data.eol || '\n',
       bom: data.bom === true,
+      styles: Array.isArray(data.styles) ? data.styles : [],
       sidecarWarnings: Array.isArray(data.sidecarWarnings) ? data.sidecarWarnings : [],
     };
   }
@@ -3941,6 +4047,7 @@ class BaseWorkspace {
       encoding: external.encoding,
       eol: external.eol,
       bom: external.bom,
+      styles: Array.isArray(external.styles) ? external.styles : [],
     });
     this.touchManifest();
     await this.saveManifest();
@@ -3963,6 +4070,7 @@ class BaseWorkspace {
       encoding: data.encoding || 'utf8',
       eol: data.eol || '\n',
       bom: data.bom === true,
+      styles: Array.isArray(data.styles) ? data.styles : [],
     });
     return data.content;
   }
@@ -3974,7 +4082,8 @@ class BaseWorkspace {
   }
 
   assetPhysicalPath(asset) {
-    return path.join(this.root, ...String(asset.path).split('/'));
+    const rel = asset && asset._physicalRel ? asset._physicalRel : asset.path;
+    return path.join(this.root, ...String(rel).split('/'));
   }
 
   assetById(id) {
@@ -3987,10 +4096,104 @@ class BaseWorkspace {
     return (this.manifest.assets || []).find((asset) => asset.path === rel) || null;
   }
 
+  // Image refs inside a document always use the logical form assets/<docId>/<file>.
+  // When an ancestor workspace is opened, documents from a nested workspace keep
+  // their original nested docId, while the image file still lives in that nested
+  // workspace's own assets/ folder. Look those files up without modifying either
+  // workspace's manifest.
+  nestedAssetBases() {
+    if (this.type !== 'normal') return [];
+    const bases = [];
+    for (const folder of this.manifest.folders || []) {
+      const rel = String(folder || '');
+      if (!rel || !rel.endsWith('/assets')) continue;
+      const parts = rel.split('/');
+      if (parts[parts.length - 1] !== 'assets') continue;
+      if (parts.some((part) => isHiddenName(part))) continue;
+      bases.push(rel);
+    }
+    bases.sort(naturalCompare);
+    return bases;
+  }
+
+  nestedAssetPhysicalRel(assetPath) {
+    if (this.type !== 'normal') return null;
+    let rel;
+    try {
+      rel = normalizeRel(assetPath);
+    } catch (_) {
+      return null;
+    }
+    if (!rel || !rel.startsWith('assets/')) return null;
+    const rest = rel.slice('assets/'.length);
+    if (!rest) return null;
+    for (const base of this.nestedAssetBases()) {
+      let physicalRel;
+      try {
+        physicalRel = normalizeRel(`${base}/${rest}`);
+        if (!physicalRel) continue;
+        const stat = fs.statSync(safeJoin(this.root, physicalRel));
+        if (stat.isFile()) return { rel, physicalRel, stat };
+      } catch (_) {
+        // Not present in this nested workspace; try the next one.
+      }
+    }
+    return null;
+  }
+
+  inheritedAssetMeta(assetRel, physicalRel, stat) {
+    const key = `${stat.mtimeMs}:${stat.size}`;
+    const cached = this._nestedAssetMetaCache.get(physicalRel);
+    if (cached && cached.key === key) return { ...cached.meta };
+    let mime = imageAssets.assetMimeFromPath(physicalRel) || 'application/octet-stream';
+    let width = 0;
+    let height = 0;
+    let hash = '';
+    try {
+      const data = fs.readFileSync(safeJoin(this.root, physicalRel));
+      const info = imageAssets.sniffImage(data);
+      if (info) {
+        mime = info.mime || mime;
+        width = info.width || 0;
+        height = info.height || 0;
+      }
+      hash = crypto.createHash('sha256').update(data).digest('hex');
+    } catch (_) {
+      // Keep extension-based MIME and stat size; reading later will surface real errors.
+    }
+    const meta = { mime, size: Number(stat.size) || 0, width, height, hash };
+    this._nestedAssetMetaCache.set(physicalRel, { key, meta });
+    return { ...meta };
+  }
+
+  inheritedAssetByPath(assetPath) {
+    const found = this.nestedAssetPhysicalRel(assetPath);
+    if (!found) return null;
+    const meta = this.inheritedAssetMeta(found.rel, found.physicalRel, found.stat);
+    return {
+      id: `inherited:${found.physicalRel}`,
+      docId: null,
+      path: found.rel,
+      name: posixBasename(found.rel),
+      mime: meta.mime,
+      size: meta.size,
+      hash: meta.hash,
+      width: meta.width,
+      height: meta.height,
+      createdAt: found.stat.mtime ? found.stat.mtime.toISOString() : nowIso(),
+      _inherited: true,
+      _physicalRel: found.physicalRel,
+    };
+  }
+
+  resolveAssetRecord(assetPath) {
+    return this.assetByPath(assetPath) || this.inheritedAssetByPath(assetPath);
+  }
+
   resolveAsset(docPath, src) {
     const rel = imageRefs.resolveImagePath(docPath, src);
     if (!rel || !imageRefs.isWorkspaceAssetPath(rel)) return null;
-    return { rel, asset: this.assetByPath(rel) };
+    return { rel, asset: this.resolveAssetRecord(rel) };
   }
 
   assetUrl(assetPath) {
@@ -4067,9 +4270,18 @@ class BaseWorkspace {
   }
 
   async readAssetByPath(assetPath) {
-    const asset = this.assetByPath(assetPath);
+    const asset = this.resolveAssetRecord(assetPath);
     if (!asset) throw new Error(`图片资产不存在：${assetPath}`);
     const data = await this.readAssetFile(asset);
+    if (asset._inherited) {
+      const info = imageAssets.sniffImage(data);
+      asset.size = data.length;
+      if (info) {
+        asset.mime = info.mime || asset.mime;
+        asset.width = info.width || asset.width;
+        asset.height = info.height || asset.height;
+      }
+    }
     return { asset: { ...asset }, data };
   }
 
@@ -4082,8 +4294,8 @@ class BaseWorkspace {
     this.ensureWritable();
     const target = this.assetPhysicalPath(asset);
     await fsp.mkdir(path.dirname(target), { recursive: true });
-    await atomicWriteFile(target, buffer);
-    this.markSelfWrite(asset.path);
+    const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+    await this.writeSelfTracked(asset.path, hash, () => atomicWriteFile(target, buffer));
   }
 
   async readAssetFile(asset) {
@@ -4157,7 +4369,7 @@ class BaseWorkspace {
     const stem = ext ? assetPath.slice(0, -ext.length) : assetPath;
     let candidate = assetPath;
     let n = 2;
-    while (fs.existsSync(safeJoin(this.root, candidate)) || this.assetByPath(candidate)) {
+    while (fs.existsSync(safeJoin(this.root, candidate)) || this.resolveAssetRecord(candidate)) {
       candidate = `${stem} (${n})${ext}`;
       n += 1;
     }
@@ -4218,7 +4430,7 @@ class BaseWorkspace {
           missing.push({ ...base, reason: 'outside-assets', message: '图片不在工作区 assets/ 内' });
           continue;
         }
-        const asset = this.assetByPath(rel);
+        const asset = this.resolveAssetRecord(rel);
         if (!asset) {
           missing.push({ ...base, rel, reason: 'missing-meta', message: '工作区清单里没有这张图片的元数据' });
           continue;
@@ -4251,8 +4463,11 @@ class BaseWorkspace {
 
   async removeImageAsset({ assetPath, docId, trash = true } = {}) {
     this.ensureWritable();
-    const asset = this.assetByPath(assetPath);
+    const asset = this.resolveAssetRecord(assetPath);
     if (!asset) throw new Error('图片资产不存在');
+    if (asset._inherited) {
+      throw new Error('这张图片属于子工作区，不能从上级工作区删除；请打开它所在的工作区再管理。');
+    }
     if (await this.assetReferencedByOtherDocs(asset.path, new Set(docId ? [docId] : []))) {
       throw new Error('这张图片仍被其它文档引用，不能删除资产');
     }
@@ -4535,7 +4750,7 @@ class BaseWorkspace {
     for (const image of imageRefs.findImages(data.content)) {
       const rel = imageRefs.resolveImagePath(doc.path, image.src);
       if (!rel) continue;
-      const asset = this.assetByPath(rel);
+      const asset = this.resolveAssetRecord(rel);
       if (!asset || seen.has(asset.id)) continue;
       seen.add(asset.id);
       try {
@@ -4821,13 +5036,17 @@ class NormalWorkspace extends BaseWorkspace {
     await fsp.mkdir(this.metaDir, { recursive: true });
     await ensureMetaReadme(this.metaDir, this.externalMeta ? 'external' : 'workspace');
     const text = JSON.stringify(this.manifest, null, 2);
-    await atomicWriteFile(path.join(this.metaDir, 'project.json'), text);
-    const manifestRel = path.relative(this.root, path.join(this.metaDir, 'project.json'));
-    if (manifestRel && !manifestRel.startsWith('..') && !path.isAbsolute(manifestRel)) {
-      this.markSelfWrite(
-        normalizeRel(manifestRel),
-        crypto.createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex')
-      );
+    const manifestFile = path.join(this.metaDir, 'project.json');
+    const manifestRel = path.relative(this.root, manifestFile);
+    const trackedRel =
+      manifestRel && !manifestRel.startsWith('..') && !path.isAbsolute(manifestRel)
+        ? normalizeRel(manifestRel)
+        : '';
+    const hash = crypto.createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
+    if (trackedRel) {
+      await this.writeSelfTracked(trackedRel, hash, () => atomicWriteFile(manifestFile, text));
+    } else {
+      await atomicWriteFile(manifestFile, text);
     }
     this._dirtyManifest = false;
   }
@@ -4951,7 +5170,7 @@ class NormalWorkspace extends BaseWorkspace {
     }
     
     this.manifest.docs = nextDocs;
-    this.manifest.folders = [...new Set([...folders, ...this.manifest.folders])].sort(naturalCompare);
+    this.manifest.folders = [...new Set(folders)].sort(naturalCompare);
     const researchIds = Object.values(nextDocs)
       .filter((doc) => doc.type === 'research')
       .map((doc) => doc.id);
@@ -5137,8 +5356,11 @@ class NormalWorkspace extends BaseWorkspace {
             eol: decoded.eol || '\n',
             bom: decoded.bom === true,
           });
-          await atomicWriteFile(bodyAbs, buffer);
-          this.markSelfWrite(bodyRel, crypto.createHash('sha256').update(buffer).digest('hex'));
+          await this.writeSelfTracked(
+            bodyRel,
+            crypto.createHash('sha256').update(buffer).digest('hex'),
+            () => atomicWriteFile(bodyAbs, buffer)
+          );
         } catch (_) {
           
           continue;
@@ -5170,6 +5392,7 @@ class NormalWorkspace extends BaseWorkspace {
       encoding: decoded.encoding,
       eol: decoded.eol,
       bom: decoded.bom,
+      rawHash: crypto.createHash('sha256').update(buf).digest('hex'),
     };
   }
 
@@ -5178,11 +5401,8 @@ class NormalWorkspace extends BaseWorkspace {
     const abs = safeJoin(this.root, doc.path);
     await fsp.mkdir(path.dirname(abs), { recursive: true });
     const buffer = encodeText(content, { encoding, eol, bom });
-    await atomicWriteFile(abs, buffer);
-    this.markSelfWrite(
-      doc.path,
-      crypto.createHash('sha256').update(buffer).digest('hex')
-    );
+    const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+    await this.writeSelfTracked(doc.path, hash, () => atomicWriteFile(abs, buffer), hashText(content));
   }
 
   async createFolderPhysical(folder) {
@@ -5196,13 +5416,21 @@ class NormalWorkspace extends BaseWorkspace {
     const from = safeJoin(this.root, doc.path);
     const to = safeJoin(this.root, newPath);
     await fsp.mkdir(path.dirname(to), { recursive: true });
-    await fsp.rename(from, to);
-    this.markSelfWrite(doc.path, null, 1500);
+    this.markSelfWritePending(doc.path, null, 5 * 60 * 1000);
+    this.markSelfWritePending(newPath, null, 5 * 60 * 1000);
+    try {
+      await fsp.rename(from, to);
+    } catch (err) {
+      this.clearSelfWrite(doc.path);
+      this.clearSelfWrite(newPath);
+      throw err;
+    }
+    this.markSelfWrite(doc.path, null, 5000);
     try {
       const buffer = await fsp.readFile(to);
-      this.markSelfWrite(newPath, crypto.createHash('sha256').update(buffer).digest('hex'), 8000);
+      this.markSelfWrite(newPath, crypto.createHash('sha256').update(buffer).digest('hex'), 0);
     } catch (_) {
-      this.markSelfWrite(newPath, null, 1500);
+      this.markSelfWrite(newPath, null, 5000);
     }
   }
 
@@ -5284,13 +5512,18 @@ class NormalWorkspace extends BaseWorkspace {
     const from = safeJoin(this.trashRoot(), entry.trashRel);
     const to = safeJoin(this.root, targetPath);
     await fsp.mkdir(path.dirname(to), { recursive: true });
-    await fsp.copyFile(from, to);
+    const buffer = await fsp.readFile(from);
+    const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+    const rel = normalizeRel(path.relative(this.root, to));
+    await this.writeSelfTracked(rel, hash, () => atomicWriteFile(to, buffer));
     await this.restoreSidecarFromTrash(entry);
   }
 
   async removeRestoredDocCopy(entry, targetPath) {
+    const to = safeJoin(this.root, targetPath);
     try {
-      await fsp.unlink(safeJoin(this.root, targetPath));
+      await fsp.unlink(to);
+      this.markSelfWrite(normalizeRel(path.relative(this.root, to)), null, 5000);
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
     }
@@ -6288,6 +6521,7 @@ class WorkspaceManager {
           encoding: data.encoding || 'utf8',
           eol: data.eol || '\n',
           bom: data.bom === true,
+          styles: Array.isArray(data.styles) ? data.styles : [],
         });
       } catch (_) {
         workspace.invalidate(doc.id);

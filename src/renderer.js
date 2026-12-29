@@ -6,6 +6,7 @@ const bridge = window.ink;
 const textTools = window.InkTextTools || null;
 const nameGen = window.InkNameGen || null;
 const annotationApi = window.InkAnnotations || null;
+const shortcutApi = window.InkShortcut || null;
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
@@ -219,6 +220,7 @@ if (i18n) {
 
 const state = {
   settings: null,
+  shortcutRecording: false,
   presets: [],
   version: '',
   recents: [],
@@ -269,6 +271,7 @@ const state = {
     selection: '',
   },
   accessWatch: { root: '', count: 0, lastAt: 0, watching: false },
+  assetVersion: 0,
   thesaurusPacks: [],
   activeZhPack: 'cemo-zh',
   activeEnPack: 'wordnet',
@@ -572,6 +575,73 @@ function copyText(text) {
   }
 }
 
+function copyRichText(text, html, successMessage = '已复制') {
+  const value = String(text ?? '');
+  const markup = typeof html === 'string' ? html : '';
+  if (bridge && typeof bridge.writeClipboard === 'function') {
+    Promise.resolve(bridge.writeClipboard(markup ? { text: value, html: markup } : value)).then(
+      (result) => {
+        if (result && result.error) {
+          toast('复制失败', { type: 'error' });
+          return;
+        }
+        toast(successMessage, { type: 'success', duration: 1800 });
+      },
+      () => toast('复制失败', { type: 'error' })
+    );
+    return;
+  }
+  if (markup && navigator.clipboard?.write && typeof ClipboardItem === 'function') {
+    try {
+      const item = new ClipboardItem({
+        'text/plain': new Blob([value], { type: 'text/plain' }),
+        'text/html': new Blob([markup], { type: 'text/html' }),
+      });
+      navigator.clipboard.write([item]).then(
+        () => toast(successMessage, { type: 'success', duration: 1800 }),
+        () => copyText(value)
+      );
+      return;
+    } catch (_) {
+
+    }
+  }
+  copyText(value);
+}
+
+function copyFormattedText() {
+  const tab = activeTab();
+  if (!tab) return;
+  const api = window.InkRichCopy;
+  const layer = window.InkStyleLayer;
+  if (!api || typeof api.buildFormattedClipboard !== 'function' || !layer) {
+    toast('当前环境不支持复制全部格式', { type: 'error' });
+    return;
+  }
+  const selection = state.editor?.getSelection?.();
+  const from = selection && selection.to > selection.from ? selection.from : undefined;
+  const to = selection && selection.to > selection.from ? selection.to : undefined;
+  let payload;
+  try {
+    payload = api.buildFormattedClipboard(
+      { content: tab.content || '', styles: tab.styles || [], from, to },
+      { layer, annotations: annotationApi }
+    );
+  } catch (err) {
+    toast(`复制失败：${err.message}`, { type: 'error' });
+    return;
+  }
+  if (!payload.text) {
+    toast('没有可复制的内容', { type: 'info' });
+    return;
+  }
+  copyRichText(
+    payload.text,
+    payload.html,
+    payload.selected ? '已复制所选内容的全部格式' : '已复制全部格式'
+  );
+}
+
 function saveCollapsed() {
   localStorage.setItem('ink-collapsed-folders', JSON.stringify([...state.collapsedFolders]));
 }
@@ -653,8 +723,49 @@ function applyTypography() {
   syncAppearanceControls();
 }
 
+function currentThesaurusShortcut() {
+  const raw = state.settings?.thesaurus?.shortcut;
+  if (shortcutApi) return shortcutApi.formatShortcut(raw, shortcutApi.DEFAULT_SHORTCUT);
+  return 'Ctrl+Q';
+}
+
+function updateThesaurusShortcutButton() {
+  const btn = $('#btn-thesaurus-shortcut');
+  if (!btn) return;
+  const recording = state.shortcutRecording === true;
+  btn.classList.toggle('recording', recording);
+  setAttr(btn, 'title', recording ? '正在录制快捷键，按 Esc 取消' : '点击后按下新的快捷键');
+  setText(btn, recording ? '请按快捷键…' : currentThesaurusShortcut());
+}
+
+function setShortcutRecording(active) {
+  const next = active === true;
+  if ((state.shortcutRecording === true) === next) return;
+  state.shortcutRecording = next;
+  updateThesaurusShortcutButton();
+  try {
+    if (bridge && typeof bridge.setShortcutRecording === 'function') {
+      Promise.resolve(bridge.setShortcutRecording(next)).catch(() => {});
+    }
+  } catch (_) {
+
+  }
+}
+
+function cancelShortcutRecording() {
+  if (state.shortcutRecording !== true) return;
+  setShortcutRecording(false);
+}
+
+function startShortcutRecording() {
+  if (!state.settings || state.shortcutRecording) return;
+  setShortcutRecording(true);
+  toast('请按下 2 键或 3 键组合，按 Esc 取消', { type: 'info', duration: 2600 });
+}
+
 function syncAppearanceControls() {
   if (!state.settings) return;
+  updateThesaurusShortcutButton();
   const t = state.settings.typography;
   const setValue = (selector, value) => {
     const node = $(selector);
@@ -2683,7 +2794,7 @@ function inkImageSource(src, docPath = currentDocPath()) {
   if (!api) return '';
   const rel = api.resolveImagePath(docPath, src);
   if (!rel || !api.isWorkspaceAssetPath(rel)) return '';
-  return `inkasset://asset/?ref=${encodeURIComponent(rel)}`;
+  return `inkasset://asset/?ref=${encodeURIComponent(rel)}&v=${state.assetVersion || 0}`;
 }
 
 function onEditorChange(text) {
@@ -3216,8 +3327,15 @@ function applyWorkspace(data) {
 async function openFilesInWorkspace(files) {
   for (const rel of Array.isArray(files) ? files : []) {
     const doc = Object.values(state.docs).find((item) => item.path === rel);
-    if (doc) await openDoc(doc.id);
-    else toast(`工作区里没有找到：${rel}`, { type: 'info', duration: 3600 });
+    if (!doc) {
+      toast(`工作区里没有找到：${rel}`, { type: 'info', duration: 3600 });
+      continue;
+    }
+    try {
+      await openDoc(doc.id);
+    } catch (err) {
+      toast(`打开文档失败：${rel}（${err?.message || err}）`, { type: 'error', duration: 5000 });
+    }
   }
 }
 
@@ -3327,7 +3445,7 @@ function docTypeIcon(type) {
 
 
 function displayTreeName(name) {
-  return String(name || '').replace(/\.(md|markdown|txt)$/i, '');
+  return String(name || '');
 }
 
 
@@ -4128,7 +4246,7 @@ async function openDoc(docId, options = {}) {
     toast(data.message || '读取失败', { type: 'error' });
     return;
   }
-  const content = data.content || '';
+  let content = data.content || '';
   const sidecarWarnings = Array.isArray(data.sidecarWarnings) ? data.sidecarWarnings : [];
   let styles = Array.isArray(data.styles) ? data.styles : [];
   let migratedLegacy = false;
@@ -4174,7 +4292,7 @@ async function openDoc(docId, options = {}) {
     scroll: 0,
   };
   state.tabs.push(tab);
-  if (migratedLegacy) await saveTab(tab, { silent: true, force: true });
+  if (migratedLegacy && !state.readOnly) await saveTab(tab, { silent: true, force: true });
   if (state.tabs.length > 30) {
     toast('已打开 30 个标签。关闭不用的标签可以保持流畅。', { duration: 4200 });
   }
@@ -5068,6 +5186,7 @@ async function loadExternalIntoDoc(tab, external) {
   const selection = wasActive ? state.editor.getSelection() : tab.selection;
   const scroll = wasActive ? state.editor.getScroll() : tab.scroll;
   tab.content = adopted.content;
+  tab.styles = Array.isArray(adopted.styles) ? adopted.styles : [];
   tab.savedContent = adopted.content;
   tab.savedWordCount = countWords(adopted.content);
   tab.diskHash = adopted.hash || null;
@@ -5083,6 +5202,7 @@ async function loadExternalIntoDoc(tab, external) {
   if (wasActive) {
     state.suppressChange = true;
     state.editor.setDoc(adopted.content);
+    state.editor.setStyles(tab.styles);
     state.suppressChange = false;
     if (selection) state.editor.setSelection(selection.from, selection.to, false);
     state.editor.setScroll(scroll);
@@ -5121,10 +5241,24 @@ async function processExternalQueue() {
           { type: 'info', duration: 6000 }
         );
       }
-      if (external?.exists && external.hash && external.hash === tab.diskHash) continue;
-      if (!item.info.force && item.info.reason !== 'save-conflict') {
-        
-        if (external?.exists && external.content === tab.savedContent) continue;
+      if (external?.exists) {
+        if (external.hash && external.hash === tab.diskHash) continue;
+        if (external.content === tab.savedContent) continue;
+        // Watch events can race with our own save response. If the disk content
+        // is already identical to what the editor holds, there is nothing to
+        // resolve: adopt the hash and clear the dirty flag silently.
+        if (external.content === tab.content) {
+          tab.savedContent = external.content;
+          tab.savedWordCount = countWords(external.content);
+          tab.diskHash = external.hash || tab.diskHash;
+          tab.dirty = false;
+          tab.conflict = false;
+          if (Array.isArray(external.styles)) tab.styles = external.styles;
+          updateTabDirty(tab);
+          renderTabs();
+          updateStatus();
+          continue;
+        }
       }
       const action = await showExternalConflictModal({
         tab,
@@ -5270,6 +5404,7 @@ function handleExternalChange(payload = {}) {
     }
   }
   if (payload.assetChanged) {
+    state.assetVersion = (state.assetVersion || 0) + 1;
     refreshAssetStats().catch(() => {});
     state.editor?.refreshImages();
     toast('检测到图片资产在外部发生变化，编辑器与预览已刷新。', { type: 'info', duration: 3000 });
@@ -9798,6 +9933,15 @@ function showEditorContextMenu({ text, line, x, y, from, to, pos }) {
     { label: '重做', shortcut: 'Ctrl+Y', onClick: () => state.editor.redo?.() },
     { separator: true },
   ];
+  const activeTabMeta = activeTab();
+  const isTxtDoc = /\.txt$/i.test(doc?.path || activeTabMeta?.meta?.path || activeTabMeta?.path || '');
+  if (isTxtDoc) {
+    editItems.splice(2, 0, {
+      label: '复制全部格式',
+      disabled: !state.editor?.getContent?.(),
+      onClick: () => copyFormattedText(),
+    });
+  }
   items.push(...editItems);
   let annoPrefixCount = 0;
   if (doc?.type === 'chapter') {
@@ -9888,7 +10032,7 @@ function showEditorContextMenu({ text, line, x, y, from, to, pos }) {
     const offset = editItems.length + annoPrefixCount;
     items.splice(offset, 0, {
       label: '近义词 / 成语推荐',
-      shortcut: 'Ctrl+Shift+Y',
+      shortcut: currentThesaurusShortcut(),
       onClick: () => openThesaurus(selection, { x, y }),
     });
     items.splice(offset + 1, 0, { separator: true });
@@ -17209,6 +17353,57 @@ function bindAppearanceEvents() {
     if (!event.target.checked) hideThesaurus();
     scheduleSettingsSave();
   });
+  const shortcutBtn = $('#btn-thesaurus-shortcut');
+  if (shortcutBtn) {
+    shortcutBtn.addEventListener('click', () => {
+      if (state.shortcutRecording) cancelShortcutRecording();
+      else startShortcutRecording();
+    });
+    shortcutBtn.addEventListener('blur', () => {
+      if (state.shortcutRecording) cancelShortcutRecording();
+    });
+  }
+  $('#btn-reset-thesaurus-shortcut')?.addEventListener('click', () => {
+    if (state.shortcutRecording) cancelShortcutRecording();
+    const value = shortcutApi?.DEFAULT_SHORTCUT || 'Ctrl+Q';
+    state.settings.thesaurus = { ...(state.settings.thesaurus || {}), shortcut: value };
+    updateThesaurusShortcutButton();
+    scheduleSettingsSave();
+    toast(`近义词快捷键已恢复为 ${value}`, { type: 'success', duration: 2200 });
+  });
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (!state.shortcutRecording) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      if (event.key === 'Escape') {
+        cancelShortcutRecording();
+        return;
+      }
+      if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return;
+      if (event.metaKey) {
+        toast('快捷键需使用 Ctrl、Alt 或 Shift，不支持 Win / Command 键', { type: 'error', duration: 2800 });
+        return;
+      }
+      const raw = shortcutApi?.shortcutFromEvent?.(event) || '';
+      if (!raw) {
+        toast('请输入 2 键或 3 键组合，并且至少包含 Ctrl、Alt 或 Shift', { type: 'error', duration: 3000 });
+        return;
+      }
+      state.settings.thesaurus = { ...(state.settings.thesaurus || {}), shortcut: raw };
+      setShortcutRecording(false);
+      updateThesaurusShortcutButton();
+      scheduleSettingsSave();
+      toast(`近义词快捷键已设为 ${raw}`, { type: 'success', duration: 2400 });
+    },
+    true
+  );
+  window.addEventListener('blur', () => {
+    if (state.shortcutRecording) cancelShortcutRecording();
+  });
   $('#set-auto-update')?.addEventListener('change', (event) => {
     state.settings.updates = { ...(state.settings.updates || {}), autoCheck: event.target.checked };
     scheduleSettingsSave();
@@ -17674,6 +17869,13 @@ function handleGlobalKeydown(event) {
       return;
     }
   }
+  if (shortcutApi && shortcutApi.matchesShortcut(event, currentThesaurusShortcut())) {
+    event.preventDefault();
+    const selection = state.editor?.getSelection();
+    if (selection?.text) openThesaurus(selection);
+    else toast('先选中一个词或短语，再查近义词', { type: 'error', duration: 2200 });
+    return;
+  }
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
   if (mod && event.shiftKey && key === 'f') {
@@ -17690,13 +17892,6 @@ function handleGlobalKeydown(event) {
   if (mod && event.shiftKey && key === 'l') {
     event.preventDefault();
     toggleInspector();
-    return;
-  }
-  if (mod && event.shiftKey && key === 'y') {
-    event.preventDefault();
-    const selection = state.editor?.getSelection();
-    if (selection?.text) openThesaurus(selection);
-    else toast('先选中一个词或短语，再查近义词', { type: 'error', duration: 2200 });
     return;
   }
   if (mod && event.shiftKey && key === 'm') {

@@ -40,6 +40,7 @@ const docxImport = require('./main/docx');
 const { AccessWatcher } = require('./main/access-watch');
 const { safeJoin, formatTimestamp, safeFileStem } = require('./main/util');
 const i18n = require('./shared/i18n');
+const shortcutApi = require('./shared/shortcut');
 
 const tr = (value) => i18n.t(value);
 
@@ -151,6 +152,8 @@ let dictionaryManager = null;
 let forceClose = false;
 let closeTimer = null;
 let namerShowHelp = false;
+let thesaurusShortcut = shortcutApi.DEFAULT_SHORTCUT;
+let shortcutRecording = false;
 let updateState = { info: null, stagingDir: '', version: '', busy: false };
 let pendingUpdateNotice = null;
 
@@ -615,6 +618,10 @@ function createWindow(theme = 'ink') {
   win.webContents.once('did-finish-load', () => {
     logStartup('did-finish-load');
     if (!win || win.isDestroyed()) return;
+    if (shortcutRecording) {
+      shortcutRecording = false;
+      buildMenu();
+    }
     rendererReady = true;
     revealMainWindow('did-finish-load');
     if (pendingUpdateNotice) {
@@ -705,6 +712,10 @@ function createWindow(theme = 'ink') {
 }
 
 function buildMenu() {
+  if (shortcutRecording) {
+    Menu.setApplicationMenu(null);
+    return;
+  }
   const command = (name) => () => send('menu:command', name);
   const template = [
     {
@@ -744,7 +755,11 @@ function buildMenu() {
         { label: tr('在文档中查找'), accelerator: 'CmdOrCtrl+F', click: command('find') },
         { label: tr('在文档中替换'), accelerator: 'CmdOrCtrl+H', click: command('replace') },
         { label: tr('全工作区搜索'), accelerator: 'CmdOrCtrl+Shift+F', click: command('search-workspace') },
-        { label: tr('近义词 / 成语推荐'), accelerator: 'CmdOrCtrl+Shift+Y', click: command('thesaurus') },
+        {
+          label: tr('近义词 / 成语推荐'),
+          accelerator: shortcutApi.toElectronAccelerator(thesaurusShortcut),
+          click: command('thesaurus'),
+        },
       ],
     },
     {
@@ -779,6 +794,7 @@ function buildMenu() {
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  if (win && !win.isDestroyed()) win.setMenuBarVisibility(false);
 }
 
 async function setNamerShowHelp(enabled) {
@@ -964,6 +980,8 @@ app.whenReady().then(async () => {
     logStartup('language-autodetect-error', err && err.message);
   }
   namerShowHelp = initialSettings.namer?.showHelp === true;
+  thesaurusShortcut =
+    shortcutApi.normalizeShortcut(initialSettings.thesaurus?.shortcut) || shortcutApi.DEFAULT_SHORTCUT;
   i18n.setLocale(initialSettings.language || 'zh-CN');
   fileAssociations
     .apply(initialSettings, { app })
@@ -1098,13 +1116,31 @@ ipcMain.on('app:flush-done', (event) => {
   if (win && !win.isDestroyed()) win.close();
 });
 
-wrap('clipboard:write', async (text) => {
-  clipboard.writeText(String(text ?? ''));
+wrap('clipboard:write', async (payload) => {
+  if (payload && typeof payload === 'object') {
+    const text = String(payload.text ?? '');
+    const html = typeof payload.html === 'string' ? payload.html : '';
+    if (html) clipboard.write({ text, html });
+    else clipboard.writeText(text);
+  } else {
+    clipboard.writeText(String(payload ?? ''));
+  }
   return { ok: true };
 });
 
 wrap('clipboard:read', async () => {
   return { text: clipboard.readText() };
+});
+
+wrap('shortcut:recording', async (active) => {
+  shortcutRecording = active === true;
+  if (shortcutRecording) {
+    Menu.setApplicationMenu(null);
+    if (win && !win.isDestroyed()) win.setMenuBarVisibility(false);
+  } else {
+    buildMenu();
+  }
+  return { ok: true, recording: shortcutRecording };
 });
 
 wrap('app:boot', async () => {
@@ -1160,7 +1196,10 @@ wrap('settings:save', async (settings) => {
   i18n.setLocale(saved.language || 'zh-CN');
   const helpChanged = namerShowHelp !== (saved.namer?.showHelp === true);
   namerShowHelp = saved.namer?.showHelp === true;
-  if (languageChanged || helpChanged) buildMenu();
+  const nextShortcut = shortcutApi.normalizeShortcut(saved.thesaurus?.shortcut) || shortcutApi.DEFAULT_SHORTCUT;
+  const shortcutChanged = thesaurusShortcut !== nextShortcut;
+  thesaurusShortcut = nextShortcut;
+  if (languageChanged || helpChanged || shortcutChanged) buildMenu();
   if (previous.fileAssociations?.code !== saved.fileAssociations?.code && manager?.current) {
     manager.rescanCurrent().catch(() => {});
   }

@@ -56,6 +56,7 @@
   },
   "thesaurus": {
     "floating": true,
+    "shortcut": "Ctrl+Q",
     "zhPackId": "cemo-zh",
     "enPackId": "wordnet"
   },

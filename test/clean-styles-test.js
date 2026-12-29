@@ -54,6 +54,42 @@ async function main() {
   assert.strictEqual(read2.content, 'Hello brave world.\n', 'edited content plain');
   assert(read2.styles.length === 2, 'edited styles preserved');
 
+  // Cache writes must carry sidecar styles: a write without an explicit styles
+  // array, or an internal content read, must not make the next readDoc forget them.
+  const editedNoStyles = await ws.writeDoc({ docId: doc.id, content: 'Hello brave world!\n' });
+  assert(!editedNoStyles.error, `edit save without styles: ${editedNoStyles.error || 'ok'}`);
+  const readNoStyles = await ws.readDoc(doc.id);
+  assert.strictEqual(readNoStyles.content, 'Hello brave world!\n', 'content updated');
+  assert.strictEqual(readNoStyles.styles.length, 2, 'styles survive writeDoc without styles');
+  const readContent = await ws.readDocContent(doc.id);
+  assert.strictEqual(readContent, 'Hello brave world!\n', 'readDocContent returns plain text');
+  const readAfterContent = await ws.readDoc(doc.id);
+  assert.strictEqual(readAfterContent.styles.length, 2, 'styles survive cached readDocContent');
+
+  await fsp.writeFile(path.join(ws.root, 'sample.txt'), 'Hello external world.\n', 'utf8');
+  const external = await ws.externalDoc(doc.id);
+  assert(external.exists, 'external change detected');
+  assert.strictEqual(external.styles.length, 2, 'externalDoc carries sidecar styles');
+  const adopted = await ws.adoptExternalDoc(doc.id);
+  assert.strictEqual(adopted.styles.length, 2, 'adoptExternalDoc returns sidecar styles');
+  const readAdopted = await ws.readDoc(doc.id);
+  assert.strictEqual(readAdopted.content, 'Hello external world.\n', 'adopted external content');
+  assert.strictEqual(readAdopted.styles.length, 2, 'styles survive adopting external content');
+
+  const headingDoc = await ws.createDoc({
+    parent: '',
+    name: 'heading.md',
+    type: 'chapter',
+    content: '# Old\n\nbody text\n',
+  });
+  assert(!headingDoc.error, `create heading doc: ${headingDoc.error || 'ok'}`);
+  const headingStyles = [{ id: 'h1', from: 0, to: 5, style: { color: '#c8402f' } }];
+  await ws.writeDoc({ docId: headingDoc.doc.id, content: '# Old\n\nbody text\n', styles: headingStyles });
+  await ws.renameEntry({ docId: headingDoc.doc.id, newName: 'Renamed.md' });
+  const renamedRead = await ws.readDoc(headingDoc.doc.id);
+  assert(renamedRead.content.startsWith('# Renamed'), 'rename updates heading');
+  assert.strictEqual(renamedRead.styles.length, 1, 'styles survive rename heading rewrite');
+
   const legacy = layer.migrateRichToStyles('<span style="color:#6a6f7a">{Bad thing, inside it.} It was.</span>');
   assert(!legacy.content.includes('<span'), 'migration strips span tags');
   assert(layer.migrateRichToStyles(legacy.content).content === legacy.content, 'migration is stable');

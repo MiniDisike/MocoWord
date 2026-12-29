@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-21T17:17:43.024Z",
-  "count": 2095,
+  "count": 2111,
   "patternCount": 316,
   "entries": [
     {
@@ -14855,6 +14855,119 @@
       "key": "ZIP 中央目录损坏",
       "files": [
         "main/ebook.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "复制全部格式",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "当前环境不支持复制全部格式",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "复制失败：{0}",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "没有可复制的内容",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "已复制全部格式",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "已复制所选内容的全部格式",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "近义词快捷键",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "点击后按下新的快捷键",
+      "files": [
+        "src/index.html",
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "点击左侧按钮后按下 2 键或 3 键组合（需包含 Ctrl、Alt 或 Shift，例如 Ctrl+Q、Alt+Shift+Q）。按 Esc 取消；保存后立即生效。",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "正在录制快捷键，按 Esc 取消",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "请按快捷键…",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "请按下 2 键或 3 键组合，按 Esc 取消",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "近义词快捷键已恢复为 {0}",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "近义词快捷键已设为 {0}",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "快捷键需使用 Ctrl、Alt 或 Shift，不支持 Win / Command 键",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "请输入 2 键或 3 键组合，并且至少包含 Ctrl、Alt 或 Shift",
+      "files": [
+        "src/renderer.js"
       ],
       "occurrences": 1
     }

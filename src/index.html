@@ -482,6 +482,15 @@
               <div class="form-hint">内置「墨Co近义词词典」不可删除；外部词库按 JSON/CSV 导入，只在本地读取。</div>
             </div>
 
+            <div class="setting-block">
+              <label class="setting-label" for="btn-thesaurus-shortcut">近义词快捷键</label>
+              <div class="shortcut-row">
+                <button id="btn-thesaurus-shortcut" class="text-input shortcut-btn" type="button" title="点击后按下新的快捷键">Ctrl+Q</button>
+                <button id="btn-reset-thesaurus-shortcut" class="mini-btn" type="button">恢复默认</button>
+              </div>
+              <div class="form-hint" style="margin-top:6px">点击左侧按钮后按下 2 键或 3 键组合（需包含 Ctrl、Alt 或 Shift，例如 Ctrl+Q、Alt+Shift+Q）。按 Esc 取消；保存后立即生效。</div>
+            </div>
+
             <div class="setting-block" id="annotation-style-block">
               <label class="setting-label">批注样式（朱砂批注）</label>
               <div class="form-hint">点击正文里的朱砂序号或字间“∧”标记会打开批注小窗；每扇小窗顶部还能单独换字体、文字色与背景色。这里是所有新批注的默认样式，默认比正文小一号、朱砂红字。</div>
@@ -866,6 +875,8 @@
   <script src="../shared/names/zh-hant.js"></script>
   <script src="../shared/namegen.js"></script>
   <script src="editor.bundle.js"></script>
+  <script src="../shared/shortcut.js"></script>
+  <script src="../shared/rich-copy.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

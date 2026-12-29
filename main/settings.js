@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { readJson, writeJsonAtomic } = require('./util');
 const i18n = require('../shared/i18n');
+const shortcutApi = require('../shared/shortcut');
 
 const DEFAULTS = require('../shared/defaults.json');
 const SUPPORTED_LANGUAGES = new Set(i18n.LOCALE_CODES);
@@ -158,6 +159,10 @@ function normalizeSettings(input = {}) {
     },
     thesaurus: {
       floating: src.thesaurus ? src.thesaurus.floating !== false : true,
+      shortcut:
+        shortcutApi.normalizeShortcut(src.thesaurus?.shortcut) ||
+        shortcutApi.normalizeShortcut(base.thesaurus?.shortcut) ||
+        shortcutApi.DEFAULT_SHORTCUT,
       zhPackId: String(src.thesaurus?.zhPackId || 'cemo-zh').slice(0, 80),
       enPackId: String(src.thesaurus?.enPackId || 'wordnet').slice(0, 80),
     },

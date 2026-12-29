@@ -10,7 +10,7 @@
   
 
   
-  const STYLE_ORDER = ['color', 'background-color', 'font-family', 'font-size', 'text-decoration'];
+  const STYLE_ORDER = ['color', 'background-color', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-decoration'];
   
   const ALIGN_ORDER = ['display', 'text-align'];
   const ALIGN_VALUES = ['left', 'center', 'right', 'justify'];
@@ -228,6 +228,12 @@
       } else if (name === 'font-size') {
         const size = normalizeFontSize(value);
         if (size) out['font-size'] = size;
+      } else if (name === 'font-weight') {
+        const weight = value.toLowerCase();
+        if (/^(normal|bold|bolder|lighter|[1-9]00)$/.test(weight)) out['font-weight'] = weight;
+      } else if (name === 'font-style') {
+        const style = value.toLowerCase();
+        if (style === 'normal' || style === 'italic' || style === 'oblique') out['font-style'] = style;
       } else if (name === 'text-decoration' || name === 'text-decoration-line') {
         const decoration = normalizeTextDecoration(value);
         if (decoration) out['text-decoration'] = decoration;

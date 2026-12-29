@@ -171,8 +171,9 @@ contextBridge.exposeInMainWorld('ink', {
   openExternal: (url) => invoke('shell:open-external', url),
   pickMentionFile: () => invoke('mention:pick-file'),
   previewMentionFile: (fileUrl) => invoke('mention:preview-file', fileUrl),
-  writeClipboard: (text) => invoke('clipboard:write', text),
+  writeClipboard: (payload) => invoke('clipboard:write', payload),
   readClipboard: () => invoke('clipboard:read'),
+  setShortcutRecording: (active) => invoke('shortcut:recording', active),
   flushDone: () => ipcRenderer.send('app:flush-done'),
   flushBeforeLockDone: (payload) => ipcRenderer.send('app:flush-before-lock-done', payload),
 
