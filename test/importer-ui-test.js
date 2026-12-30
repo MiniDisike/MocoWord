@@ -12,6 +12,7 @@ const iconv = require('iconv-lite');
 const { spawn, execFile } = require('child_process');
 const electronPath = require('electron');
 const { createProject } = require('../main/workspace');
+const { ACCESS_CANARIES } = require('../main/access-watch');
 const vaultCrypto = require('../main/crypto');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
@@ -322,11 +323,17 @@ function decryptVaultManifest(root, password) {
 
 async function assertVaultCiphertextOnly(root, markers, password, manifestForbidden = []) {
   const files = await walkFiles(root);
+  const accessCanaries = new Set(ACCESS_CANARIES);
   for (const abs of files) {
     const rel = path.relative(root, abs).replace(/\\/g, '/');
-    assert(rel.startsWith('.inkwell/'), `保险箱顶层出现明文文件：${rel}`);
-    assert(rel === '.inkwell/vault.json' || rel.endsWith('.enc'), `保险箱内出现非密文文件：${rel}`);
-    assert(!/\.(md|markdown|txt|tmp)$/i.test(rel), `保险箱内出现明文/临时文件：${rel}`);
+    // 外部访问监控会在保险箱内外放置随机字节诱饵文件；它们不含用户内容，
+    // 但其余文件仍必须严格位于 .inkwell/ 且为密文。
+    const isAccessCanary = accessCanaries.has(rel);
+    if (!isAccessCanary) {
+      assert(rel.startsWith('.inkwell/'), `保险箱顶层出现明文文件：${rel}`);
+      assert(rel === '.inkwell/vault.json' || rel.endsWith('.enc'), `保险箱内出现非密文文件：${rel}`);
+      assert(!/\.(md|markdown|txt|tmp)$/i.test(rel), `保险箱内出现明文/临时文件：${rel}`);
+    }
     const bytes = await fsp.readFile(abs);
     for (const marker of markers) {
       assert(!bytes.includes(Buffer.from(marker, 'utf8')), `保险箱磁盘泄露明文「${marker}」：${rel}`);

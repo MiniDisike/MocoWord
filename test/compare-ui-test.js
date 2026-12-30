@@ -191,7 +191,8 @@ async function main() {
       .evaluate(`(async () => {
         const result = await window.ink.openWorkspacePath(${JSON.stringify(ws.root)});
         if (result && result.error) throw new Error(result.message || 'open failed');
-        window.applyWorkspace(result);
+        // 本测试显式打开两篇对照文档；跳过自动打开默认章节，避免多出第三个标签。
+        window.applyWorkspace(result, { skipAutoOpen: true });
         return 'ok';
       })()`)
       .catch((e) => 'EVAL-ERR: ' + e.message);

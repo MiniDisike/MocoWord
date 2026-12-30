@@ -28735,8 +28735,9 @@
     return changes;
   }
   function createStyleField(initial = [], options = {}) {
+    let initialValue = initial;
     const field = StateField.define({
-      create: () => (0, import_style_layer.normalizeRanges)(initial),
+      create: () => (0, import_style_layer.normalizeRanges)(initialValue),
       update(value, transaction) {
         if (transaction.docChanged) {
           return (0, import_style_layer.mapRanges)(value, changesOf(transaction));
@@ -28806,6 +28807,9 @@
       toggle,
       clear,
       setStyles,
+      setInitial: (next) => {
+        initialValue = Array.isArray(next) ? next : [];
+      },
       getStyles: (view) => view.state.field(field),
       styleAt,
       sameRanges
@@ -29138,16 +29142,36 @@
     if (Number(rule.letterSpacing)) parts.push(`letter-spacing:${Number(rule.letterSpacing)}px`);
     return parts.join(";");
   }
-  function codeRanges(doc2) {
-    const text = doc2.toString();
+  var docTextCache = /* @__PURE__ */ new WeakMap();
+  function docTextOf(state) {
+    const doc2 = state && state.doc;
+    if (!doc2) return "";
+    let text = docTextCache.get(doc2);
+    if (text === void 0) {
+      text = doc2.toString();
+      docTextCache.set(doc2, text);
+    }
+    return text;
+  }
+  function mergeSortedRanges(ranges) {
+    if (!ranges.length) return ranges;
+    ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const merged = [];
+    for (const range of ranges) {
+      const last2 = merged[merged.length - 1];
+      if (last2 && range[0] <= last2[1]) last2[1] = Math.max(last2[1], range[1]);
+      else merged.push(range);
+    }
+    return merged;
+  }
+  function codeRanges(text) {
     const ranges = [];
     const fenced = /(```|~~~)[\s\S]*?\1/g;
     let m;
     while (m = fenced.exec(text)) ranges.push([m.index, m.index + m[0].length]);
     const inline = /`[^`\n]+`/g;
     while (m = inline.exec(text)) ranges.push([m.index, m.index + m[0].length]);
-    ranges.sort((a, b) => a[0] - b[0]);
-    return ranges;
+    return mergeSortedRanges(ranges);
   }
   function machineRanges(text) {
     const patterns = [
@@ -29169,15 +29193,7 @@
         ranges.push([m.index, m.index + m[0].length]);
       }
     }
-    if (!ranges.length) return ranges;
-    ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const merged = [];
-    for (const range of ranges) {
-      const last2 = merged[merged.length - 1];
-      if (last2 && range[0] <= last2[1]) last2[1] = Math.max(last2[1], range[1]);
-      else merged.push([range[0], range[1]]);
-    }
-    return merged;
+    return mergeSortedRanges(ranges);
   }
   function maskRanges(text, ranges) {
     if (!ranges.length) return text;
@@ -29192,119 +29208,187 @@
     }
     return out + text.slice(cursor);
   }
-  function inRanges(ranges, from, to) {
-    for (const [start, end] of ranges) {
-      if (from < end && to > start) return true;
-      if (start > to) break;
+  function overlapsRanges(ranges, from, to) {
+    let lo = 0;
+    let hi = ranges.length - 1;
+    while (lo <= hi) {
+      const mid = lo + hi >> 1;
+      const start = ranges[mid][0];
+      const end = ranges[mid][1];
+      if (from >= end) lo = mid + 1;
+      else if (to <= start) hi = mid - 1;
+      else return true;
     }
     return false;
+  }
+  var docScanCache = /* @__PURE__ */ new WeakMap();
+  function scanAnalysisOf(state) {
+    const doc2 = state && state.doc;
+    if (!doc2) return { text: "", code: [], machine: [], maskedText: null };
+    let cached = docScanCache.get(doc2);
+    if (!cached) {
+      const text = docTextOf(state);
+      cached = {
+        text,
+        code: codeRanges(text),
+        machine: machineRanges(text),
+        maskedText: null
+      };
+      docScanCache.set(doc2, cached);
+    }
+    return cached;
   }
   function overlaps(a, b) {
     return a.from < b.to && a.to > b.from;
   }
   function buildInkDecorations(view, rules) {
-    const doc2 = view.state.doc;
-    const text = doc2.toString();
+    const analysis = scanAnalysisOf(view.state);
+    const { text, code, machine } = analysis;
     if (!text || !rules?.length) return Decoration.none;
-    const code = codeRanges(doc2);
-    const machine = machineRanges(text);
-    const scanText = machine.length ? maskRanges(text, machine) : text;
+    const activeRules = rules.filter((rule) => rule && rule.enabled !== false && styleFor(rule));
+    if (!activeRules.length) return Decoration.none;
+    const hasRegex = activeRules.some((rule) => rule.mode === "regex");
+    let maskedText = null;
+    if (hasRegex && machine.length) {
+      if (analysis.maskedText === null) analysis.maskedText = maskRanges(text, machine);
+      maskedText = analysis.maskedText;
+    }
+    let visible = view.visibleRanges && view.visibleRanges.length ? view.visibleRanges : [{ from: 0, to: text.length }];
+    if (!visible.some((range) => range.to > range.from)) visible = [{ from: 0, to: text.length }];
+    let scanFrom = text.length;
+    let scanTo = 0;
+    for (const range of visible) {
+      if (range.from < scanFrom) scanFrom = range.from;
+      if (range.to > scanTo) scanTo = range.to;
+    }
+    let ranges = [{ from: scanFrom, to: scanTo }];
+    if (scanFrom > 0 || scanTo < text.length) {
+      const from = view.state.doc.lineAt(Math.max(0, scanFrom - 2e3)).from;
+      const to = view.state.doc.lineAt(Math.min(text.length, scanTo + 2e3)).to;
+      ranges = [{ from, to }];
+    }
     const candidates = [];
     let count2 = 0;
-    for (const rule of rules) {
-      if (!rule || rule.enabled === false) continue;
-      const style = styleFor(rule);
-      if (!style) continue;
-      const isRegex = rule.mode === "regex";
-      if (isRegex) {
-        let re;
-        try {
-          re = new RegExp(String(rule.pattern || ""), "gmd");
-        } catch (_) {
+    const isEscaped = (abs) => {
+      if (abs <= 0) return false;
+      if (machine.length && overlapsRanges(machine, abs - 1, abs)) return false;
+      return text.charCodeAt(abs - 1) === 92;
+    };
+    const skipMachine = (from, to) => Boolean(machine.length && overlapsRanges(machine, from, to));
+    for (const visible2 of ranges) {
+      if (count2 >= 4e3) break;
+      const base2 = Math.max(0, visible2.from);
+      const endLimit = Math.min(text.length, visible2.to);
+      if (endLimit <= base2) continue;
+      const chunk = (hasRegex ? maskedText || text : text).slice(base2, endLimit);
+      for (const rule of activeRules) {
+        if (count2 >= 4e3) break;
+        const style = styleFor(rule);
+        const isRegex = rule.mode === "regex";
+        if (isRegex) {
+          let re;
           try {
-            re = new RegExp(String(rule.pattern || ""), "gm");
-          } catch (__) {
-            continue;
-          }
-        }
-        const group = Math.max(0, Math.min(9, Number(rule.group) || 0));
-        let m;
-        let guard = 0;
-        while ((m = re.exec(scanText)) && guard < 2e3) {
-          guard += 1;
-          if (!m[0]) {
-            re.lastIndex += 1;
-            continue;
-          }
-          let from = m.index;
-          let to = m.index + m[0].length;
-          if (group > 0 && m.indices && m.indices[group]) {
-            from = m.indices[group][0];
-            to = m.indices[group][1];
-          } else if (group > 0 && m[group]) {
-            const offset = m[0].indexOf(m[group]);
-            if (offset >= 0) {
-              from = m.index + offset;
-              to = from + m[group].length;
+            re = new RegExp(String(rule.pattern || ""), "gmd");
+          } catch (_) {
+            try {
+              re = new RegExp(String(rule.pattern || ""), "gm");
+            } catch (__) {
+              continue;
             }
           }
-          if (to > from && to - from <= 2e3 && !inRanges(code, from, to) && !inRanges(machine, from, to)) {
-            candidates.push({ from, to, priority: 2, style });
-            count2 += 1;
+          const group = Math.max(0, Math.min(9, Number(rule.group) || 0));
+          let m;
+          let guard = 0;
+          while ((m = re.exec(chunk)) && guard < 2e3) {
+            guard += 1;
+            if (!m[0]) {
+              re.lastIndex += 1;
+              continue;
+            }
+            let from = base2 + m.index;
+            let to = base2 + m.index + m[0].length;
+            if (group > 0 && m.indices && m.indices[group]) {
+              from = base2 + m.indices[group][0];
+              to = base2 + m.indices[group][1];
+            } else if (group > 0 && m[group]) {
+              const offset = m[0].indexOf(m[group]);
+              if (offset >= 0) {
+                from = base2 + m.index + offset;
+                to = from + m[group].length;
+              }
+            }
+            if (to > from && to - from <= 2e3 && !overlapsRanges(code, from, to) && !overlapsRanges(machine, from, to)) {
+              candidates.push({ from, to, priority: 2, style });
+              count2 += 1;
+            }
+            if (count2 >= 4e3) break;
           }
-          if (count2 >= 4e3) break;
+          continue;
         }
-        continue;
-      }
-      const open = String(rule.open || "");
-      const close = String(rule.close || "");
-      if (!open || !close) continue;
-      if (open === close) {
-        let pos = 0;
-        let previous = null;
-        while (pos < scanText.length && count2 < 4e3) {
-          const found = scanText.indexOf(open, pos);
-          if (found < 0) break;
-          if (found > 0 && scanText[found - 1] === "\\") {
-            pos = found + open.length;
-            continue;
+        const open = String(rule.open || "");
+        const close = String(rule.close || "");
+        if (!open || !close) continue;
+        if (open === close) {
+          let pos = 0;
+          let previous = null;
+          while (pos < chunk.length && count2 < 4e3) {
+            const found = chunk.indexOf(open, pos);
+            if (found < 0) break;
+            const abs = base2 + found;
+            if (isEscaped(abs) || skipMachine(abs, abs + open.length)) {
+              pos = found + open.length;
+              continue;
+            }
+            if (previous === null) {
+              previous = abs;
+              pos = found + open.length;
+            } else {
+              const from = rule.target === "whole" ? previous : previous + open.length;
+              const to = rule.target === "whole" ? abs + close.length : abs;
+              if (to > from && to - from <= 2e3 && !overlapsRanges(code, from, to)) {
+                candidates.push({ from, to, priority: 1, style });
+                count2 += 1;
+              }
+              previous = null;
+              pos = found + close.length;
+            }
           }
-          if (previous === null) {
-            previous = found;
-            pos = found + open.length;
-          } else {
-            const from = rule.target === "whole" ? previous : previous + open.length;
-            const to = rule.target === "whole" ? found + close.length : found;
-            if (to > from && to - from <= 2e3 && !inRanges(code, from, to)) {
+        } else {
+          let pos = 0;
+          while (pos < chunk.length && count2 < 4e3) {
+            const start = chunk.indexOf(open, pos);
+            if (start < 0) break;
+            const absStart = base2 + start;
+            if (isEscaped(absStart) || skipMachine(absStart, absStart + open.length)) {
+              pos = start + open.length;
+              continue;
+            }
+            let end = -1;
+            let search2 = start + open.length;
+            while (search2 <= chunk.length) {
+              const candidate = chunk.indexOf(close, search2);
+              if (candidate < 0) break;
+              const absEnd = base2 + candidate;
+              if (skipMachine(absEnd, absEnd + close.length)) {
+                search2 = candidate + close.length;
+                continue;
+              }
+              end = candidate;
+              break;
+            }
+            if (end < 0) break;
+            if (end - start > 2e3) {
+              pos = start + open.length;
+              continue;
+            }
+            const from = rule.target === "whole" ? absStart : absStart + open.length;
+            const to = rule.target === "whole" ? base2 + end + close.length : base2 + end;
+            if (to > from && !overlapsRanges(code, from, to)) {
               candidates.push({ from, to, priority: 1, style });
               count2 += 1;
             }
-            previous = null;
-            pos = found + close.length;
+            pos = end + close.length;
           }
-        }
-      } else {
-        let pos = 0;
-        while (pos < scanText.length && count2 < 4e3) {
-          const start = scanText.indexOf(open, pos);
-          if (start < 0) break;
-          if (start > 0 && scanText[start - 1] === "\\") {
-            pos = start + open.length;
-            continue;
-          }
-          const end = scanText.indexOf(close, start + open.length);
-          if (end < 0) break;
-          if (end - start > 2e3) {
-            pos = start + open.length;
-            continue;
-          }
-          const from = rule.target === "whole" ? start : start + open.length;
-          const to = rule.target === "whole" ? end + close.length : end;
-          if (to > from && !inRanges(code, from, to)) {
-            candidates.push({ from, to, priority: 1, style });
-            count2 += 1;
-          }
-          pos = end + close.length;
         }
       }
     }
@@ -29376,7 +29460,8 @@
           this.decorations = this.build(view);
         }
         build(view) {
-          const text = view.state.doc.toString();
+          const text = docTextOf(view.state);
+          if (!text.includes("](") || !text.includes(".md")) return Decoration.none;
           const marks2 = [];
           let m;
           re.lastIndex = 0;
@@ -29473,7 +29558,7 @@
             this.atomic = Decoration.none;
             return;
           }
-          const text = view.state.doc.toString();
+          const text = docTextOf(view.state);
           if (!text.includes("@[")) {
             this.decorations = Decoration.none;
             this.atomic = Decoration.none;
@@ -29595,7 +29680,7 @@
     const build = (state) => {
       const api = window.InkImageRefs;
       if (!api) return Decoration.none;
-      const text = state.doc.toString();
+      const text = docTextOf(state);
       if (!text.includes("![")) return Decoration.none;
       const images = api.findImages(text);
       if (!images.length) return Decoration.none;
@@ -29706,7 +29791,7 @@
     const empty2 = { decorations: Decoration.none, atomic: Decoration.none, entries: [] };
     const api = annotationApi();
     if (!api) return empty2;
-    const text = state.doc.toString();
+    const text = docTextOf(state);
     if (!text || text.indexOf("ink:anno") < 0) return empty2;
     const entries = api.parseAnnotations(text);
     if (!entries.length) return empty2;
@@ -30372,8 +30457,8 @@
       search({ top: true }),
       EditorView.lineWrapping,
       editableCompartment.of([
-        EditorView.editable.of(true),
-        EditorState.readOnly.of(false)
+        EditorView.editable.of(!readOnly2),
+        EditorState.readOnly.of(readOnly2)
       ]),
       ViewPlugin.fromClass(
         class {
@@ -30547,8 +30632,6 @@
           }
         }
       ]),
-      phrasesCompartment.of(EditorState.phrases.of(phraseBook())),
-      placeholderCompartment.of(placeholder(tr(IMAGE_PLACEHOLDER_TEXT))),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !suppress) {
           if (onChange) onChange(update.state.doc.toString());
@@ -30599,8 +30682,12 @@
         }
       })
     ];
+    const localeExtensions = () => [
+      phrasesCompartment.of(EditorState.phrases.of(phraseBook())),
+      placeholderCompartment.of(placeholder(tr(IMAGE_PLACEHOLDER_TEXT)))
+    ];
     view = new EditorView({
-      state: EditorState.create({ doc: content2, extensions }),
+      state: EditorState.create({ doc: content2, extensions: [...extensions, ...localeExtensions()] }),
       parent
     });
     document.addEventListener("mousedown", closeMentionOnOutside);
@@ -30665,17 +30752,19 @@
         return view;
       },
       getContent: () => view.state.doc.toString(),
-      setDoc(next) {
+      setDoc(next, options = {}) {
         closeMentionMenu();
+        if (options.docPath !== void 0) docPathRef.value = String(options.docPath || "");
+        if (options.docId !== void 0) docPathRef.docId = options.docId;
+        styleField.setInitial(options.styles !== void 0 ? options.styles : initialStyles);
         suppress = true;
         const state = EditorState.create({
           doc: String(next ?? ""),
-          extensions
+          extensions: [...extensions, ...localeExtensions()]
         });
         view.setState(state);
         suppress = false;
-        refreshLocale();
-        applyReadOnlyState();
+        if (readOnly2) applyReadOnlyState();
         view.scrollDOM.scrollTop = 0;
         if (onCursor) {
           const sel = view.state.selection.main;
@@ -30832,7 +30921,9 @@
       },
       refreshLocale,
       setReadOnly(value) {
-        readOnly2 = value === true;
+        const next = value === true;
+        if (readOnly2 === next) return;
+        readOnly2 = next;
         applyReadOnlyState();
       },
       isReadOnly() {

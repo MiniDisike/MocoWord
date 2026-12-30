@@ -456,7 +456,7 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 #search-more { margin: 0 12px 14px; width: calc(100% - 24px); flex: none; }
 
 
-.stage { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); position: relative; }
+.stage { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); position: relative; container-type: inline-size; container-name: docstage; }
 .tabbar {
   height: 37px;
   flex: none;
@@ -503,8 +503,10 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
   padding: 0 14px 0 18px;
   border-bottom: 1px solid var(--border-soft);
   background: color-mix(in srgb, var(--panel) 55%, var(--bg));
+  overflow: hidden;
 }
-.docbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.docbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+.docbar-left .badge { flex: none; }
 .doc-path { font-size: 10.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge {
   display: inline-flex; align-items: center;
@@ -1435,6 +1437,19 @@ body[data-theme="teal"] .thesaurus-popover {
   .docbar-actions .fmt-btn { display: none; }
   .docbar-actions .divider-v { display: none; }
   .docbar-actions .fmt-input, .docbar-actions .fmt-clear { display: none; }
+}
+/* 资料坞打开或窗口较窄时，按编辑区实际宽度收起次要格式控件，避免工具栏按钮溢出到资料坞下方。 */
+@container docstage (max-width: 1120px) {
+  .docbar-actions .fmt-input,
+  .docbar-actions .fmt-clear { display: none; }
+}
+@container docstage (max-width: 760px) {
+  .docbar-actions .fmt-btn,
+  .docbar-actions .divider-v { display: none; }
+}
+@container docstage (max-width: 520px) {
+  .docbar-left { display: none; }
+  .docbar { padding: 0 10px; gap: 6px; }
 }
 @media (max-width: 720px) {
   .titlebar-actions #btn-focus,

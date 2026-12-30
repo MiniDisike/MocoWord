@@ -2733,7 +2733,6 @@ class BaseWorkspace {
         .split('\n')
         .join('\n> ')}\n\n`;
     }
-    content += '正文草稿……\n';
     const { doc } = await this.createDoc({
       parent: '便签',
       name: `便签-${String(n).padStart(3, '0')}.md`,

@@ -76,6 +76,7 @@ function normalizeSettings(input = {}) {
   const writing = src.writing && typeof src.writing === 'object' ? src.writing : {};
   const associations = src.fileAssociations && typeof src.fileAssociations === 'object' ? src.fileAssociations : {};
   const ui = src.ui && typeof src.ui === 'object' ? src.ui : {};
+  const dualCopies = src.dualCopies && typeof src.dualCopies === 'object' ? src.dualCopies : {};
   const appearance = src.appearance && typeof src.appearance === 'object' ? src.appearance : {};
   const annotations = src.annotations && typeof src.annotations === 'object' ? src.annotations : {};
   const annotationStyle = annotations.style && typeof annotations.style === 'object' ? annotations.style : {};
@@ -153,6 +154,10 @@ function normalizeSettings(input = {}) {
       inspector: ui.inspector === true,
       inspectorTab: String(ui.inspectorTab || 'library').slice(0, 30),
       rightWidth: clampNumber(ui.rightWidth, 280, 720, 360),
+    },
+    dualCopies: {
+      txt: dualCopies.txt === true,
+      md: dualCopies.md === true,
     },
     editor: {
       spellcheck: src.editor && src.editor.spellcheck === true,

@@ -51,6 +51,10 @@
     "inspector": false,
     "inspectorTab": "outline"
   },
+  "dualCopies": {
+    "txt": false,
+    "md": false
+  },
   "editor": {
     "spellcheck": false
   },

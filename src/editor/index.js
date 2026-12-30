@@ -366,16 +366,40 @@ function styleFor(rule) {
   return parts.join(';');
 }
 
-function codeRanges(doc) {
-  const text = doc.toString();
+// 多个插件/字段都需要整篇文本做标记检测；同一次文档状态只展开一次，
+// 避免打开大文档时反复 toString() 产生多份 30 万字符以上的副本。
+const docTextCache = new WeakMap();
+function docTextOf(state) {
+  const doc = state && state.doc;
+  if (!doc) return '';
+  let text = docTextCache.get(doc);
+  if (text === undefined) {
+    text = doc.toString();
+    docTextCache.set(doc, text);
+  }
+  return text;
+}
+
+function mergeSortedRanges(ranges) {
+  if (!ranges.length) return ranges;
+  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push(range);
+  }
+  return merged;
+}
+
+function codeRanges(text) {
   const ranges = [];
   const fenced = /(```|~~~)[\s\S]*?\1/g;
   let m;
   while ((m = fenced.exec(text))) ranges.push([m.index, m.index + m[0].length]);
   const inline = /`[^`\n]+`/g;
   while ((m = inline.exec(text))) ranges.push([m.index, m.index + m[0].length]);
-  ranges.sort((a, b) => a[0] - b[0]);
-  return ranges;
+  return mergeSortedRanges(ranges);
 }
 
 function machineRanges(text) {
@@ -398,15 +422,7 @@ function machineRanges(text) {
       ranges.push([m.index, m.index + m[0].length]);
     }
   }
-  if (!ranges.length) return ranges;
-  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const merged = [];
-  for (const range of ranges) {
-    const last = merged[merged.length - 1];
-    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
-    else merged.push([range[0], range[1]]);
-  }
-  return merged;
+  return mergeSortedRanges(ranges);
 }
 
 function maskRanges(text, ranges) {
@@ -423,121 +439,205 @@ function maskRanges(text, ranges) {
   return out + text.slice(cursor);
 }
 
-function inRanges(ranges, from, to) {
-  for (const [start, end] of ranges) {
-    if (from < end && to > start) return true;
-    if (start > to) break;
+function overlapsRanges(ranges, from, to) {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const start = ranges[mid][0];
+    const end = ranges[mid][1];
+    if (from >= end) lo = mid + 1;
+    else if (to <= start) hi = mid - 1;
+    else return true;
   }
   return false;
+}
+
+// 同一文档状态的代码/机器语法区间只分析一次；滚动、重绘和规则弹窗调整时复用。
+const docScanCache = new WeakMap();
+function scanAnalysisOf(state) {
+  const doc = state && state.doc;
+  if (!doc) return { text: '', code: [], machine: [], maskedText: null };
+  let cached = docScanCache.get(doc);
+  if (!cached) {
+    const text = docTextOf(state);
+    cached = {
+      text,
+      code: codeRanges(text),
+      machine: machineRanges(text),
+      maskedText: null,
+    };
+    docScanCache.set(doc, cached);
+  }
+  return cached;
 }
 
 function overlaps(a, b) {
   return a.from < b.to && a.to > b.from;
 }
 
+// 只为当前可见范围生成高亮装饰：大文档首次打开/滚动时不必对全文逐条扫描规则，
+// 规则前后配对、代码跳过、正则优先与具体的可见文本表现保持不变。
 function buildInkDecorations(view, rules) {
-  const doc = view.state.doc;
-  const text = doc.toString();
+  const analysis = scanAnalysisOf(view.state);
+  const { text, code, machine } = analysis;
   if (!text || !rules?.length) return Decoration.none;
-  const code = codeRanges(doc);
-  const machine = machineRanges(text);
-  const scanText = machine.length ? maskRanges(text, machine) : text;
+  const activeRules = rules.filter((rule) => rule && rule.enabled !== false && styleFor(rule));
+  if (!activeRules.length) return Decoration.none;
+  const hasRegex = activeRules.some((rule) => rule.mode === 'regex');
+  let maskedText = null;
+  if (hasRegex && machine.length) {
+    if (analysis.maskedText === null) analysis.maskedText = maskRanges(text, machine);
+    maskedText = analysis.maskedText;
+  }
+  let visible = view.visibleRanges && view.visibleRanges.length
+    ? view.visibleRanges
+    : [{ from: 0, to: text.length }];
+  // 窗口尚未显示/编辑器还没完成首次布局时 visibleRanges 可能是空的，此时回退为全文，
+  // 保证隐藏窗口里的测试与启动阶段也能拿到规则高亮。
+  if (!visible.some((range) => range.to > range.from)) visible = [{ from: 0, to: text.length }];
+  let scanFrom = text.length;
+  let scanTo = 0;
+  for (const range of visible) {
+    if (range.from < scanFrom) scanFrom = range.from;
+    if (range.to > scanTo) scanTo = range.to;
+  }
+  let ranges = [{ from: scanFrom, to: scanTo }];
+  if (scanFrom > 0 || scanTo < text.length) {
+    // 规则最大跨度为 2000 字符；前后各扩一圈并对齐到整行，避免跨越视口边界的引号配对错位。
+    const from = view.state.doc.lineAt(Math.max(0, scanFrom - 2000)).from;
+    const to = view.state.doc.lineAt(Math.min(text.length, scanTo + 2000)).to;
+    ranges = [{ from, to }];
+  }
   const candidates = [];
   let count = 0;
-  for (const rule of rules) {
-    if (!rule || rule.enabled === false) continue;
-    const style = styleFor(rule);
-    if (!style) continue;
-    const isRegex = rule.mode === 'regex';
-    if (isRegex) {
-      let re;
-      try {
-        re = new RegExp(String(rule.pattern || ''), 'gmd');
-      } catch (_) {
+  const isEscaped = (abs) => {
+    if (abs <= 0) return false;
+    if (machine.length && overlapsRanges(machine, abs - 1, abs)) return false;
+    return text.charCodeAt(abs - 1) === 92;
+  };
+  const skipMachine = (from, to) => Boolean(machine.length && overlapsRanges(machine, from, to));
+
+  for (const visible of ranges) {
+    if (count >= 4000) break;
+    const base = Math.max(0, visible.from);
+    const endLimit = Math.min(text.length, visible.to);
+    if (endLimit <= base) continue;
+    const chunk = (hasRegex ? maskedText || text : text).slice(base, endLimit);
+
+    for (const rule of activeRules) {
+      if (count >= 4000) break;
+      const style = styleFor(rule);
+      const isRegex = rule.mode === 'regex';
+      if (isRegex) {
+        let re;
         try {
-          re = new RegExp(String(rule.pattern || ''), 'gm');
-        } catch (__) {
-          continue;
-        }
-      }
-      const group = Math.max(0, Math.min(9, Number(rule.group) || 0));
-      let m;
-      let guard = 0;
-      while ((m = re.exec(scanText)) && guard < 2000) {
-        guard += 1;
-        if (!m[0]) {
-          re.lastIndex += 1;
-          continue;
-        }
-        let from = m.index;
-        let to = m.index + m[0].length;
-        if (group > 0 && m.indices && m.indices[group]) {
-          from = m.indices[group][0];
-          to = m.indices[group][1];
-        } else if (group > 0 && m[group]) {
-          const offset = m[0].indexOf(m[group]);
-          if (offset >= 0) {
-            from = m.index + offset;
-            to = from + m[group].length;
+          re = new RegExp(String(rule.pattern || ''), 'gmd');
+        } catch (_) {
+          try {
+            re = new RegExp(String(rule.pattern || ''), 'gm');
+          } catch (__) {
+            continue;
           }
         }
-        if (to > from && to - from <= 2000 && !inRanges(code, from, to) && !inRanges(machine, from, to)) {
-          candidates.push({ from, to, priority: 2, style });
-          count += 1;
+        const group = Math.max(0, Math.min(9, Number(rule.group) || 0));
+        let m;
+        let guard = 0;
+        while ((m = re.exec(chunk)) && guard < 2000) {
+          guard += 1;
+          if (!m[0]) {
+            re.lastIndex += 1;
+            continue;
+          }
+          let from = base + m.index;
+          let to = base + m.index + m[0].length;
+          if (group > 0 && m.indices && m.indices[group]) {
+            from = base + m.indices[group][0];
+            to = base + m.indices[group][1];
+          } else if (group > 0 && m[group]) {
+            const offset = m[0].indexOf(m[group]);
+            if (offset >= 0) {
+              from = base + m.index + offset;
+              to = from + m[group].length;
+            }
+          }
+          if (
+            to > from &&
+            to - from <= 2000 &&
+            !overlapsRanges(code, from, to) &&
+            !overlapsRanges(machine, from, to)
+          ) {
+            candidates.push({ from, to, priority: 2, style });
+            count += 1;
+          }
+          if (count >= 4000) break;
         }
-        if (count >= 4000) break;
+        continue;
       }
-      continue;
-    }
-    const open = String(rule.open || '');
-    const close = String(rule.close || '');
-    if (!open || !close) continue;
-    if (open === close) {
-      let pos = 0;
-      let previous = null;
-      while (pos < scanText.length && count < 4000) {
-        const found = scanText.indexOf(open, pos);
-        if (found < 0) break;
-        if (found > 0 && scanText[found - 1] === '\\') {
-          pos = found + open.length;
-          continue;
+      const open = String(rule.open || '');
+      const close = String(rule.close || '');
+      if (!open || !close) continue;
+      if (open === close) {
+        let pos = 0;
+        let previous = null;
+        while (pos < chunk.length && count < 4000) {
+          const found = chunk.indexOf(open, pos);
+          if (found < 0) break;
+          const abs = base + found;
+          if (isEscaped(abs) || skipMachine(abs, abs + open.length)) {
+            pos = found + open.length;
+            continue;
+          }
+          if (previous === null) {
+            previous = abs;
+            pos = found + open.length;
+          } else {
+            const from = rule.target === 'whole' ? previous : previous + open.length;
+            const to = rule.target === 'whole' ? abs + close.length : abs;
+            if (to > from && to - from <= 2000 && !overlapsRanges(code, from, to)) {
+              candidates.push({ from, to, priority: 1, style });
+              count += 1;
+            }
+            previous = null;
+            pos = found + close.length;
+          }
         }
-        if (previous === null) {
-          previous = found;
-          pos = found + open.length;
-        } else {
-          const from = rule.target === 'whole' ? previous : previous + open.length;
-          const to = rule.target === 'whole' ? found + close.length : found;
-          if (to > from && to - from <= 2000 && !inRanges(code, from, to)) {
+      } else {
+        let pos = 0;
+        while (pos < chunk.length && count < 4000) {
+          const start = chunk.indexOf(open, pos);
+          if (start < 0) break;
+          const absStart = base + start;
+          if (isEscaped(absStart) || skipMachine(absStart, absStart + open.length)) {
+            pos = start + open.length;
+            continue;
+          }
+          let end = -1;
+          let search = start + open.length;
+          while (search <= chunk.length) {
+            const candidate = chunk.indexOf(close, search);
+            if (candidate < 0) break;
+            const absEnd = base + candidate;
+            if (skipMachine(absEnd, absEnd + close.length)) {
+              search = candidate + close.length;
+              continue;
+            }
+            end = candidate;
+            break;
+          }
+          if (end < 0) break;
+          if (end - start > 2000) {
+            pos = start + open.length;
+            continue;
+          }
+          const from = rule.target === 'whole' ? absStart : absStart + open.length;
+          const to = rule.target === 'whole' ? base + end + close.length : base + end;
+          if (to > from && !overlapsRanges(code, from, to)) {
             candidates.push({ from, to, priority: 1, style });
             count += 1;
           }
-          previous = null;
-          pos = found + close.length;
+          pos = end + close.length;
         }
-      }
-    } else {
-      let pos = 0;
-      while (pos < scanText.length && count < 4000) {
-        const start = scanText.indexOf(open, pos);
-        if (start < 0) break;
-        if (start > 0 && scanText[start - 1] === '\\') {
-          pos = start + open.length;
-          continue;
-        }
-        const end = scanText.indexOf(close, start + open.length);
-        if (end < 0) break;
-        if (end - start > 2000) {
-          pos = start + open.length;
-          continue;
-        }
-        const from = rule.target === 'whole' ? start : start + open.length;
-        const to = rule.target === 'whole' ? end + close.length : end;
-        if (to > from && !inRanges(code, from, to)) {
-          candidates.push({ from, to, priority: 1, style });
-          count += 1;
-        }
-        pos = end + close.length;
       }
     }
   }
@@ -623,7 +723,8 @@ function noteLinkExtension(onOpen) {
         this.decorations = this.build(view);
       }
       build(view) {
-        const text = view.state.doc.toString();
+        const text = docTextOf(view.state);
+        if (!text.includes('](') || !text.includes('.md')) return Decoration.none;
         const marks = [];
         let m;
         re.lastIndex = 0;
@@ -733,7 +834,7 @@ function mentionExtension(onOpen, sourceRef) {
           this.atomic = Decoration.none;
           return;
         }
-        const text = view.state.doc.toString();
+        const text = docTextOf(view.state);
         if (!text.includes('@[')) {
           this.decorations = Decoration.none;
           this.atomic = Decoration.none;
@@ -869,7 +970,7 @@ function imageDecorationsField({ resolveImage, onImageClick, docPathRef }) {
   const build = (state) => {
     const api = window.InkImageRefs;
     if (!api) return Decoration.none;
-    const text = state.doc.toString();
+    const text = docTextOf(state);
     if (!text.includes('![')) return Decoration.none;
     const images = api.findImages(text);
     if (!images.length) return Decoration.none;
@@ -997,7 +1098,7 @@ function buildAnnotationFieldState(state, annotationRef, onOpenAnnotation) {
   const empty = { decorations: Decoration.none, atomic: Decoration.none, entries: [] };
   const api = annotationApi();
   if (!api) return empty;
-  const text = state.doc.toString();
+  const text = docTextOf(state);
   if (!text || text.indexOf('ink:anno') < 0) return empty;
   const entries = api.parseAnnotations(text);
   if (!entries.length) return empty;
@@ -1717,8 +1818,8 @@ export function createInkEditor({
     search({ top: true }),
     EditorView.lineWrapping,
     editableCompartment.of([
-      EditorView.editable.of(true),
-      EditorState.readOnly.of(false),
+      EditorView.editable.of(!readOnly),
+      EditorState.readOnly.of(readOnly),
     ]),
     ViewPlugin.fromClass(
       class {
@@ -1896,8 +1997,6 @@ export function createInkEditor({
         },
       },
     ]),
-    phrasesCompartment.of(EditorState.phrases.of(phraseBook())),
-    placeholderCompartment.of(placeholder(tr(IMAGE_PLACEHOLDER_TEXT))),
     EditorView.updateListener.of((update) => {
       if (update.docChanged && !suppress) {
         if (onChange) onChange(update.state.doc.toString());
@@ -1950,8 +2049,15 @@ export function createInkEditor({
     }),
   ];
 
+  // 语言相关的 phrases / placeholder 必须按当前语言重新生成；
+  // 若沿用初始化时的 compartment 值，切换语言后再 setDoc 会退回旧语言。
+  const localeExtensions = () => [
+    phrasesCompartment.of(EditorState.phrases.of(phraseBook())),
+    placeholderCompartment.of(placeholder(tr(IMAGE_PLACEHOLDER_TEXT))),
+  ];
+
   view = new EditorView({
-    state: EditorState.create({ doc: content, extensions }),
+    state: EditorState.create({ doc: content, extensions: [...extensions, ...localeExtensions()] }),
     parent,
   });
 
@@ -2023,17 +2129,22 @@ export function createInkEditor({
       return view;
     },
     getContent: () => view.state.doc.toString(),
-    setDoc(next) {
+    setDoc(next, options = {}) {
       closeMentionMenu();
+      if (options.docPath !== undefined) docPathRef.value = String(options.docPath || '');
+      if (options.docId !== undefined) docPathRef.docId = options.docId;
+      // 新状态会重新创建样式字段；在创建前写入本篇样式，避免 setDoc 后再额外 dispatch 一次。
+      styleField.setInitial(options.styles !== undefined ? options.styles : initialStyles);
       suppress = true;
       const state = EditorState.create({
         doc: String(next ?? ''),
-        extensions,
+        extensions: [...extensions, ...localeExtensions()],
       });
       view.setState(state);
       suppress = false;
-      refreshLocale();
-      applyReadOnlyState();
+      // 新状态已按当前语言和文档路径创建好，无需再触发 refreshLocale；
+      // 正常可编辑文档也不再额外重配置 editable  compartment。
+      if (readOnly) applyReadOnlyState();
       view.scrollDOM.scrollTop = 0;
       if (onCursor) {
         const sel = view.state.selection.main;
@@ -2191,7 +2302,9 @@ export function createInkEditor({
     },
     refreshLocale,
     setReadOnly(value) {
-      readOnly = value === true;
+      const next = value === true;
+      if (readOnly === next) return;
+      readOnly = next;
       applyReadOnlyState();
     },
     isReadOnly() {

@@ -32,10 +32,11 @@ async function findPage(port, timeoutMs = 30000) {
   throw new Error('Electron 调试页面在超时前没有出现');
 }
 
-async function launch(port, userData) {
+async function launch(port, userData, extraEnv = {}) {
   const child = spawn(electronPath, ['.', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`, '--disable-gpu'], {
     cwd: PROJECT_ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, ...extraEnv },
   });
   let output = '';
   child.stdout.on('data', (data) => {
@@ -192,6 +193,8 @@ const READ_STYLES = "window.activeTab() ? window.activeTab().styles : []";
   await ws.saveManifest();
   const port = 9710 + Math.floor(Math.random() * 100);
   let app = null;
+  let defaultUserData = null;
+  let defaultDocsRoot = null;
   try {
     app = await launch(port, userData);
     await app.waitFor("typeof window.applyWorkspace === 'function' && typeof window.activeTab === 'function'", 15000, 'renderer 加载');
@@ -410,18 +413,42 @@ const READ_STYLES = "window.activeTab() ? window.activeTab().styles : []";
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true }));
       return true;
     })()`);
-    await sleep(1500);
     const stem = chapter.path.replace(/\.md$/i, '');
     const cleanPath = path.join(ws.root, ...`${stem}.txt`.split('/'));
     const styledPath = path.join(ws.root, ...`${stem}-styled.md`.split('/'));
-    assert(fs.existsSync(cleanPath), `clean txt copy exists: ${cleanPath}`);
-    assert(fs.existsSync(styledPath), `styled md copy exists: ${styledPath}`);
+    let copiesReady = false;
+    for (let i = 0; i < 50; i += 1) {
+      if (fs.existsSync(cleanPath) && fs.existsSync(styledPath)) {
+        copiesReady = true;
+        break;
+      }
+      await sleep(150);
+    }
+    assert(copiesReady, `外观副本应在保存后生成：${cleanPath} / ${styledPath}`);
     const cleanCopy = await fsp.readFile(cleanPath, 'utf8');
     const styledCopy = await fsp.readFile(styledPath, 'utf8');
     assert(!cleanCopy.includes('<span'), 'dual clean txt has no spans');
     assert(!cleanCopy.includes('**'), 'dual clean txt has no markdown emphasis');
     assert(!styledCopy.includes('<span'), 'dual styled md has no html spans');
     assert(styledCopy.includes('**'), 'dual styled md keeps formatting');
+    let persistedDualCopies = null;
+    for (let i = 0; i < 40; i += 1) {
+      try {
+        const saved = JSON.parse(await fsp.readFile(path.join(userData, 'settings.json'), 'utf8'));
+        if (saved.dualCopies?.md === true && saved.dualCopies?.txt === false) {
+          persistedDualCopies = saved.dualCopies;
+          break;
+        }
+      } catch (_) {
+        
+      }
+      await sleep(150);
+    }
+    assert.deepStrictEqual(
+      persistedDualCopies,
+      { txt: false, md: true },
+      'dualCopies setting must be persisted to settings.json (not dropped by normalizeSettings)'
+    );
 
     console.log('--- 新建 txt：自动命名、无命名弹窗 ---');
     await app.click('#btn-new-doc');
@@ -484,11 +511,140 @@ const READ_STYLES = "window.activeTab() ? window.activeTab().styles : []";
     })()`);
     assert(progress.ok, `点击文件后应在文件名下方显示并移除进度条：${JSON.stringify(progress)}`);
     assert.strictEqual(progress.active, targetId, '文件应正常打开');
+    assert.deepStrictEqual(app.errors, [], `渲染层异常：${app.errors.join('\n')}`);
+
+    console.log('--- 无工作区启动：新建文档直接落到隔离 Documents/MoCoWord，不弹窗 ---');
+    await closeApp(app);
+    app = null;
+    const userData2 = tmpDir('userdata-default');
+    const docsRoot = tmpDir('documents');
+    await fsp.mkdir(userData2, { recursive: true });
+    await fsp.mkdir(docsRoot, { recursive: true });
+    defaultUserData = userData2;
+    defaultDocsRoot = docsRoot;
+    app = await launch(port + 1, userData2, { MOCO_DOCUMENTS_DIR: docsRoot });
+    await app.waitFor(
+      "typeof window.applyWorkspace === 'function' && typeof window.createUntitledTxt === 'function' && !!state.settings && !document.querySelector('#boot-veil')",
+      15000,
+      '欢迎页就绪'
+    );
+    await app.waitFor("document.querySelector('#welcome')?.hidden === false", 5000, '欢迎页可见');
+    let startupLog = '';
+    for (let i = 0; i < 30; i += 1) {
+      try {
+        startupLog = fs.readFileSync(path.join(userData2, 'startup.log'), 'utf8');
+        if (startupLog.includes('window-shown')) break;
+      } catch (_) {
+        
+      }
+      await sleep(150);
+    }
+    const shownLine = startupLog.split(/\r?\n/).find((line) => line.includes('window-shown')) || '';
+    assert(shownLine.includes('renderer-first-frame'), `窗口应在首帧绘制后显示：${shownLine}`);
+    assert(!startupLog.includes('reveal-timeout-fallback'), '首帧信号正常时不应走超时兜底');
+    const welcomeSmall = await app.evaluate(
+      `document.querySelector('#welcome-new-doc small')?.textContent || ''`
+    );
+    assert.strictEqual(welcomeSmall, '立即新建，自动保存到“文档”', '欢迎页新建文档文案说明默认位置');
+
+    await app.click('#welcome-new-doc');
+    await app.waitFor(
+      "!!window.activeTab() && /\\.txt$/.test(window.activeTab().meta.path || '')",
+      12000,
+      '欢迎页新建默认 txt'
+    );
+    const defaultRoot = path.join(docsRoot, 'MoCoWord');
+    const firstDefault = await app.evaluate('window.activeTab()');
+    assert.strictEqual(firstDefault.meta.path, '无标题.txt', '默认文档名为 无标题.txt');
+    assert.strictEqual(firstDefault.content, '', '新建 txt 为空正文');
+    assert(fs.existsSync(path.join(defaultRoot, firstDefault.meta.path)), '文件实际创建在隔离 Documents/MoCoWord');
+    assert(fs.existsSync(path.join(defaultRoot, '.inkwell', 'project.json')), '默认工作区已初始化');
+    assert.strictEqual(
+      await app.evaluate(`!!document.querySelector('input[placeholder="例如：第三章 雪夜"]')`),
+      false,
+      '默认新建不应弹出命名弹窗'
+    );
+    assert.strictEqual(
+      await app.evaluate(`!document.querySelector('.modal-overlay, .modal-backdrop')`),
+      true,
+      '默认新建不应弹出任何工作区/类型/位置弹窗'
+    );
+
+    await app.click('#btn-new-doc');
+    await app.waitFor(
+      `!!window.activeTab() && window.activeTab().meta.path !== ${JSON.stringify(firstDefault.meta.path)} && /无标题.*\\.txt$/.test(window.activeTab().meta.path || '')`,
+      10000,
+      '已有工作区时继续一键新建'
+    );
+    await app.evaluate(`handleMenuCommand('new-doc')`);
+    await app.waitFor(
+      `(() => { const tabs = state.tabs.filter((tab) => /\\.txt$/.test(tab.meta.path || '')); return tabs.length >= 3 && window.activeTab()?.meta?.path !== ${JSON.stringify(firstDefault.meta.path)}; })()`,
+      10000,
+      '菜单新建文档一键创建'
+    );
+    await app.click('#btn-new-chapter');
+    await app.waitFor(
+      `state.tabs.filter((tab) => /\\.txt$/.test(tab.meta.path || '')).length >= 4`,
+      10000,
+      '侧栏新建章节入口也一键创建 txt'
+    );
+    assert.strictEqual(
+      await app.evaluate(`!document.querySelector('input[placeholder="例如：第三章 雪夜"]')`),
+      true,
+      '新建章节入口不应弹出命名弹窗'
+    );
+    const defaultFiles = fs.readdirSync(defaultRoot).filter((name) => /\.txt$/.test(name));
+    assert(defaultFiles.length >= 4, `默认目录应有多个新建 txt：${JSON.stringify(defaultFiles)}`);
+
+    console.log('--- 灵感便签：新建为空正文 + placeholder，兼容旧“正文草稿……” ---');
+    const freshNote = await app.evaluate(`(async () => {
+      const result = await window.ink.createNote({ title: '新便签' });
+      if (result.error) throw new Error(result.message);
+      const doc = await window.ink.readDoc(result.note.docId);
+      syncWorkspaceData(result.state);
+      await openNote(result.note.id);
+      return {
+        content: doc.content,
+        body: document.querySelector('#note-body').value,
+        placeholder: document.querySelector('#note-body').placeholder,
+        visible: !document.querySelector('#note-editor').hidden,
+      };
+    })()`);
+    assert(!freshNote.content.includes('正文草稿'), `新便签不应写入占位正文：${JSON.stringify(freshNote.content)}`);
+    assert.strictEqual(freshNote.body, '', '新便签正文为空');
+    assert.strictEqual(freshNote.placeholder, '写下这一刻的想法…', '新便签使用 textarea placeholder');
+    assert.strictEqual(freshNote.visible, true, '便签编辑器已打开');
+
+    const legacyNote = await app.evaluate(`(async () => {
+      const result = await window.ink.createNote({ title: '旧便签' });
+      if (result.error) throw new Error(result.message);
+      await window.ink.writeDoc({
+        docId: result.note.docId,
+        content: '# 旧便签' + String.fromCharCode(10) + String.fromCharCode(10) + '正文草稿……' + String.fromCharCode(10),
+        encoding: 'utf8',
+        eol: '\\n',
+        bom: false,
+      });
+      syncWorkspaceData(result.state);
+      await openNote(result.note.id);
+      const opened = document.querySelector('#note-body').value;
+      document.querySelector('#note-body').value = '真正的想法';
+      document.querySelector('#note-body').dispatchEvent(new Event('input', { bubbles: true }));
+      await saveNoteNow();
+      const saved = await window.ink.readDoc(result.note.docId);
+      return { opened, saved: saved.content, status: document.querySelector('#note-save-status').textContent };
+    })()`);
+    assert.strictEqual(legacyNote.opened, '', '旧默认正文应按空正文展示');
+    assert(!legacyNote.saved.includes('正文草稿'), `保存后应清掉旧占位：${JSON.stringify(legacyNote.saved)}`);
+    assert(legacyNote.saved.includes('真正的想法'), '真实输入正常保存');
+    assert.strictEqual(legacyNote.status, '已保存', '保存状态正常');
 
     assert.deepStrictEqual(app.errors, [], `渲染层异常：${app.errors.join('\n')}`);
     console.log('FORMAT UI TESTS PASSED');
   } finally {
     if (app) await closeApp(app);
+    if (defaultUserData) await removeDirWithRetry(defaultUserData);
+    if (defaultDocsRoot) await removeDirWithRetry(defaultDocsRoot);
     await removeDirWithRetry(base);
     await removeDirWithRetry(userData);
   }

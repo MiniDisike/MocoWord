@@ -154,6 +154,17 @@ assert.strictEqual(normalizeSettings({ language: 'ja' }).language, 'ja');
 assert.strictEqual(normalizeSettings({ language: 'zh-TW' }).language, 'zh-TW');
 assert.strictEqual(normalizeSettings({ language: 'xx' }).language, 'zh-CN');
 assert.strictEqual(normalizeSettings({ language: 'fr', theme: 'paper' }).theme, 'paper');
+assert.deepStrictEqual(normalizeSettings({}).dualCopies, { txt: false, md: false }, 'dualCopies defaults');
+assert.deepStrictEqual(
+  normalizeSettings({ dualCopies: { txt: true, md: 'yes' } }).dualCopies,
+  { txt: true, md: false },
+  'dualCopies boolean normalization'
+);
+assert.deepStrictEqual(
+  normalizeSettings({ dualCopies: { txt: true, md: true } }).dualCopies,
+  { txt: true, md: true },
+  'dualCopies persists both flags'
+);
 
 console.log('--- brand / pages / editor ---');
 const indexHtml = read('src/index.html');

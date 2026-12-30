@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('ink', {
   initialLocale: readInitialLocale(),
 
   boot: () => invoke('app:boot'),
+  signalFirstFrame: () => invoke('app:first-frame'),
   saveSettings: (settings) => invoke('settings:save', settings),
   pickMetaDir: () => invoke('settings:pick-meta-dir'),
   removeRecent: (path) => invoke('recents:remove', path),
@@ -33,6 +34,7 @@ contextBridge.exposeInMainWorld('ink', {
 
   openWorkspaceDialog: () => invoke('workspace:open-dialog'),
   openWorkspacePath: (path) => invoke('workspace:open-path', path),
+  openDefaultWorkspace: () => invoke('workspace:open-default'),
   currentWorkspace: () => invoke('workspace:current'),
   rescanWorkspace: () => invoke('workspace:rescan'),
   checkForUpdates: () => invoke('update:check'),

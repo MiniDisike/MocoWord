@@ -1,6 +1,6 @@
 {
   "generatedAt": "2026-12-21T17:17:43.024Z",
-  "count": 2111,
+  "count": 2115,
   "patternCount": 316,
   "entries": [
     {
@@ -6363,6 +6363,13 @@
       "occurrences": 1
     },
     {
+      "key": "立即新建，自动保存到“文档”",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "例如：【",
       "files": [
         "src/renderer.js"
@@ -7004,6 +7011,28 @@
       "key": "墨境",
       "files": [
         "main.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "新建 txt",
+      "files": [
+        "src/index.html",
+        "src/renderer.js"
+      ],
+      "occurrences": 2
+    },
+    {
+      "key": "新建 txt（Ctrl+N）",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 2
+    },
+    {
+      "key": "已创建 txt；可在文件列表中重命名",
+      "files": [
+        "src/renderer.js"
       ],
       "occurrences": 1
     },

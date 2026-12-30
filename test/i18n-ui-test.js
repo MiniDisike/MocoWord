@@ -322,6 +322,19 @@ async function main() {
     assert.strictEqual(after.save, source('ja', '已保存'));
     assert.strictEqual(after.editor, before.editor, 'manuscript untouched by language switch');
     assert(after.foot.includes(`MoCoWord v${pkg.version}`) && !after.foot.includes('墨刻'), `footer brand localized ja: ${after.foot}`);
+    // 语言切换后再 setDoc 重建编辑器状态，占位文案仍应保持新语言。
+    const placeholderAfterSetDoc = await app.evaluate(`(() => {
+      const content = state.editor.getContent();
+      state.editor.setDoc('');
+      const text = document.querySelector('.cm-placeholder')?.textContent || '';
+      state.editor.setDoc(content);
+      return text;
+    })()`);
+    assert.strictEqual(
+      placeholderAfterSetDoc,
+      source('ja', '从这里开始写。选中文字后可以右键存档术语，或从右侧资料库插入名字、词语和短句。'),
+      'editor locale survives setDoc after language switch'
+    );
     await app.screenshot('i18n-05-workspace-ja.png');
 
     

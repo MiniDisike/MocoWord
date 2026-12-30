@@ -54,6 +54,18 @@ protocol.registerSchemesAsPrivileged([
 app.setName('MoCoWord');
 if (process.platform === 'win32') app.setAppUserModelId('studio.como.app');
 
+// 允许用环境变量隔离默认“文档”目录（UI 测试与便携运行），避免自动新建的文档写入真实用户资料。
+const documentsDirOverride = String(process.env.MOCO_DOCUMENTS_DIR || '').trim();
+if (documentsDirOverride) {
+  try {
+    const dir = path.resolve(documentsDirOverride);
+    fs.mkdirSync(dir, { recursive: true });
+    app.setPath('documents', dir);
+  } catch (err) {
+    console.error('[documents-dir]', err && err.message);
+  }
+}
+
 
 function migrateLegacyProfile() {
   try {
@@ -174,9 +186,12 @@ if (app.isPackaged) {
   }
 }
 
-const MAIN_REVEAL_FALLBACK_MS = 2800;
+// 兜底只用于极端情况下避免窗口永远不可见；首帧由 ready-to-show 或渲染层绘制完成信号触发，
+// 不再在页面尚未绘制时提前 show，避免露出空白/默认底色窗口。
+const MAIN_REVEAL_FALLBACK_MS = 15000;
 let mainRevealed = false;
 let revealFallbackTimer = null;
+let revealPalette = null;
 
 
 function logStartup(event, detail = '') {
@@ -208,6 +223,18 @@ function applySavedZoom() {
     .catch(() => {});
 }
 
+function applyWindowThemeChrome(palette) {
+  if (!win || win.isDestroyed() || !palette) return;
+  try {
+    win.setBackgroundColor(palette.bg);
+    if (process.platform === 'win32') {
+      win.setTitleBarOverlay({ color: palette.bg, symbolColor: palette.symbol, height: 46 });
+    }
+  } catch (_) {
+    
+  }
+}
+
 function revealMainWindow(source = 'manual') {
   if (mainRevealed) {
     focusMainWindow(source);
@@ -220,6 +247,7 @@ function revealMainWindow(source = 'manual') {
     revealFallbackTimer = null;
   }
   try {
+    applyWindowThemeChrome(revealPalette);
     if (win.isMinimized()) win.restore();
     if (!win.isVisible()) win.show();
     win.focus();
@@ -598,6 +626,7 @@ function createWindow(theme = 'ink') {
   
   mainRevealed = false;
   const palette = windowTheme(theme);
+  revealPalette = palette;
   const bounds = initialWindowBounds();
   win = new BrowserWindow({
     width: bounds.width,
@@ -632,7 +661,8 @@ function createWindow(theme = 'ink') {
   win.once('ready-to-show', () => {
     if (!win || win.isDestroyed()) return;
     logStartup('ready-to-show');
-    revealMainWindow('ready-to-show');
+    // ready-to-show 可能在渲染层应用主题之前触发；显示窗口统一交给首帧信号，
+    // 确保第一帧已经套用暗色主题的启动遮罩而不是空白底色。
   });
   win.webContents.once('dom-ready', () => logStartup('dom-ready'));
   win.webContents.once('did-finish-load', () => {
@@ -643,7 +673,6 @@ function createWindow(theme = 'ink') {
       buildMenu();
     }
     rendererReady = true;
-    revealMainWindow('did-finish-load');
     if (pendingUpdateNotice) {
       send('update:available', pendingUpdateNotice);
       pendingUpdateNotice = null;
@@ -675,11 +704,13 @@ function createWindow(theme = 'ink') {
     logStartup('window-closed');
     mainRevealed = false;
     rendererReady = false;
+    revealPalette = null;
     win = null;
   });
   
   revealFallbackTimer = setTimeout(() => {
     logStartup('reveal-timeout-fallback');
+    applyWindowThemeChrome(revealPalette);
     revealMainWindow('startup-timeout-fallback');
   }, MAIN_REVEAL_FALLBACK_MS);
   win.setMenuBarVisibility(false);
@@ -1163,6 +1194,11 @@ wrap('shortcut:recording', async (active) => {
   return { ok: true, recording: shortcutRecording };
 });
 
+wrap('app:first-frame', async () => {
+  revealMainWindow('renderer-first-frame');
+  return { ok: true };
+});
+
 wrap('app:boot', async () => {
   const settings = await settingsStore.load();
   const recents = await settingsStore.getRecents();
@@ -1263,6 +1299,14 @@ wrap('workspace:open-dialog', async () => {
 });
 
 wrap('workspace:open-path', async (workspacePath) => manager.open(workspacePath));
+wrap('workspace:open-default', async () => {
+  if (manager.current) return manager.getState();
+  if (manager.lockedVault) return manager.getState();
+  if (manager.pendingVault) return { ...manager.pendingVault, locked: true, type: 'vault' };
+  const root = path.join(app.getPath('documents'), 'MoCoWord');
+  if (fs.existsSync(root)) return manager.open(root);
+  return manager.create({ mode: 'normal', parentPath: path.dirname(root), name: path.basename(root) });
+});
 wrap('workspace:current', async () => {
   await manager.waitForHydration();
   return manager.getState();

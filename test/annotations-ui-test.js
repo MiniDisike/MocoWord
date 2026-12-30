@@ -447,7 +447,11 @@ async function main() {
     await app.clickCoords(lastLine.x, lastLine.y, 'right');
     await app.waitFor(`!document.querySelector('#context-menu').hidden`, 3000, 'context menu last line');
     const menuLine = await app.evaluate(`[...document.querySelectorAll('#context-menu .ctx-item')].map(el => el.textContent.trim())`);
-    assert(menuLine[0].includes('批注这一行') && menuLine[1].includes('在字间插入批注'), `line + caret menu items: ${menuLine.slice(0, 3).join(' / ')}`);
+    assert(
+      menuLine.some((label) => label.includes('批注这一行')) &&
+        menuLine.some((label) => label.includes('在字间插入批注')),
+      `line + caret menu items: ${menuLine.join(' / ')}`
+    );
     await app.clickText('#context-menu .ctx-item', '批注这一行');
     await app.waitFor(`state.annotationPopup.open && document.activeElement?.classList.contains('anno-pop-text')`, 3000, 'line annotation popup');
     await app.insertText('整行批注：戒指呼应');
@@ -520,7 +524,8 @@ async function main() {
     assert.strictEqual(hidden.count, 4);
     assert.strictEqual(hidden.badge, '4');
     assert.strictEqual(hidden.badgeHidden, false);
-    assert.strictEqual(hidden.bodyText, hidden.cleaned);
+    // 默认隐藏 Markdown 标题标记（# ），其余干净正文应与 stripAnnotations 结果一致。
+    assert.strictEqual(hidden.bodyText, hidden.cleaned.replace(/^#{1,6}\s+/gm, ''));
     assert(!hidden.bodyText.includes('这里语气'), 'note content not shown when mode off');
     assert.strictEqual(parseInt(hidden.status.replace(/[^0-9]/g, ''), 10), hidden.cleanWords, 'word count excludes annotations');
     await app.screenshot('annotations-10-mode-off.png');

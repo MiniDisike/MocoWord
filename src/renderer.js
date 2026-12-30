@@ -502,6 +502,52 @@ function countWords(text) {
   return (cjk ? cjk.length : 0) + (words ? words.length : 0);
 }
 
+// 打开文档时先按 manifest 字数立即显示；精确字数在首帧之后补算，
+// 这样大文档打开路径里不必同步扫描全文多次。
+function setTabWordCount(tab, count) {
+  if (!tab) return;
+  const value = Math.max(0, Math.round(Number(count) || 0));
+  tab.savedWordCount = value;
+  tab.wordCountContent = tab.savedContent;
+  tab.wordCountValue = value;
+}
+
+function scheduleTabWordCountRefresh(tab) {
+  if (!tab || tab.wordCountPending) return;
+  tab.wordCountPending = true;
+  const run = () => {
+    tab.wordCountPending = false;
+    if (!state.tabs.includes(tab)) return;
+    const value = countWords(tab.content);
+    tab.wordCountContent = tab.content;
+    tab.wordCountValue = value;
+    if (!tab.dirty) tab.savedWordCount = value;
+    if (state.activeId !== tab.docId) return;
+    const el = $('#status-count');
+    if (el) setText(el, `${formatCount(value)} 字`);
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => setTimeout(run, 0));
+  } else {
+    setTimeout(run, 0);
+  }
+}
+
+function wordCountForTab(tab) {
+  if (!tab) return 0;
+  if (tab.wordCountContent === tab.content && typeof tab.wordCountValue === 'number') {
+    return tab.wordCountValue;
+  }
+  if (!tab.dirty && typeof tab.savedWordCount === 'number') {
+    scheduleTabWordCountRefresh(tab);
+    return tab.savedWordCount;
+  }
+  const value = countWords(tab.content);
+  tab.wordCountContent = tab.content;
+  tab.wordCountValue = value;
+  return value;
+}
+
 function activeTab() {
   return state.tabs.find((tab) => tab.docId === state.activeId) || null;
 }
@@ -679,7 +725,25 @@ function applyTheme() {
     const bg = resolvedColor('--bg');
     const symbol = resolvedColor('--text-2');
     bridge.setTitlebar({ color: bg, symbolColor: symbol }).catch(() => {});
+    // 双 rAF 等首帧（已应用主题的启动遮罩）真正绘制后再让主进程显示窗口，
+    // 避免 Electron 在页面尚未绘制时提前 show 出默认底色。
+    requestAnimationFrame(signalRendererFirstFrame);
   });
+  // 窗口在 show 之前处于隐藏状态，Chromium 可能暂停 rAF；用定时器兜底通知主进程，
+  // 此时主题与 body[data-theme] 已同步应用，原生背景也已是对应主题色。
+  setTimeout(signalRendererFirstFrame, 0);
+}
+
+let firstFrameSignaled = false;
+
+function signalRendererFirstFrame() {
+  if (firstFrameSignaled) return;
+  firstFrameSignaled = true;
+  try {
+    Promise.resolve(bridge.signalFirstFrame?.()).catch(() => {});
+  } catch (_) {
+    
+  }
 }
 
 function applyTypography() {
@@ -2926,7 +2990,7 @@ async function saveTab(tab, { silent = false, force = false } = {}) {
     tab.meta = { ...(tab.meta || {}), ...(result.doc || {}) };
     if (result.doc) state.docs[tab.docId] = { ...(state.docs[tab.docId] || {}), ...result.doc };
     tab.savedContent = contentToSave;
-    tab.savedWordCount = savedCount;
+    setTabWordCount(tab, savedCount);
     tab.diskHash = result.hash || tab.diskHash;
     
     tab.dirty = tab.content !== contentToSave;
@@ -2990,7 +3054,7 @@ function updateStatus() {
   const tab = activeTab();
   const doc = activeDoc();
   if (!state.settings) return;
-  const count = tab ? countWords(tab.content) : 0;
+  const count = wordCountForTab(tab);
   setText($('#status-count'), `${formatCount(count)} 字`);
   setText($('#status-encoding'), (tab?.encoding || 'utf8').toUpperCase().replace('UTF8', 'UTF-8'));
   setText($('#status-language'), doc?.type === 'research' ? '资料' : doc?.type === 'note' ? '便签' : doc?.type === 'chapter' ? 'Markdown' : '—');
@@ -3291,7 +3355,7 @@ function applyWorkspace(data, options = {}) {
   if (pendingOpen) {
     hydrationOpening = openFilesInWorkspace(pendingOpen.files);
     if (pendingOpen.note) toast(pendingOpen.note, { type: 'success', duration: 3200 });
-  } else if (firstAny) {
+  } else if (firstAny && !options.skipAutoOpen) {
     hydrationOpening = openDoc(firstAny.id);
   }
   if (options.quickHydration) {
@@ -3592,6 +3656,49 @@ function openDocTracked(docId) {
   });
 }
 
+function createTreeNoteButton() {
+  const noteBtn = h(
+    'span',
+    {
+      class: 'tree-note-btn',
+      role: 'button',
+      tabindex: '0',
+      title: `便签（${state.notes.length}）`,
+    },
+    h('span', { class: 'tree-note-icon', html: icon('note') }),
+    h('em', null, String(state.notes.length))
+  );
+  const openNotes = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    toggleNotesPanel();
+  };
+  noteBtn.addEventListener('click', openNotes);
+  noteBtn.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') openNotes(event);
+  });
+  return noteBtn;
+}
+
+// 切换标签/打开已打开文档时只切换高亮与“便签”按钮，避免每次重建整棵文件树。
+function syncActiveTree() {
+  const root = $('#file-tree');
+  if (!root) return;
+  const rows = $$('.tree-row[data-doc-id]', root);
+  if (!rows.length) {
+    if (state.workspace && state.tree?.length) renderTree();
+    return;
+  }
+  let activeRow = null;
+  rows.forEach((row) => {
+    const active = row.dataset.docId === state.activeId;
+    row.classList.toggle('active', active);
+    if (active) activeRow = row;
+  });
+  $$('.tree-note-btn', root).forEach((btn) => btn.remove());
+  if (activeRow && (state.notes || []).length) activeRow.appendChild(createTreeNoteButton());
+}
+
 function renderTree() {
   const root = $('#file-tree');
   setHTML(root, '');
@@ -3682,27 +3789,7 @@ function renderTree() {
         if (meta && meta.indexed === false) row.appendChild(h('span', { class: 'tree-meta' }, '—'));
         else if (meta?.wordCount) row.appendChild(h('span', { class: 'tree-meta' }, formatCount(meta.wordCount)));
         if (active && (state.notes || []).length) {
-          const noteBtn = h(
-            'span',
-            {
-              class: 'tree-note-btn',
-              role: 'button',
-              tabindex: '0',
-              title: `便签（${state.notes.length}）`,
-            },
-            h('span', { class: 'tree-note-icon', html: icon('note') }),
-            h('em', null, String(state.notes.length))
-          );
-          const openNotes = (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            toggleNotesPanel();
-          };
-          noteBtn.addEventListener('click', openNotes);
-          noteBtn.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' || event.key === ' ') openNotes(event);
-          });
-          row.appendChild(noteBtn);
+          row.appendChild(createTreeNoteButton());
         }
         row.addEventListener('click', () => {
           if (state.treeDrag && Date.now() < (state.treeDrag.suppressClickUntil || 0)) return;
@@ -3866,6 +3953,31 @@ function selectedChapterId() {
   return null;
 }
 
+// 切换当前文档时只同步章节行的 active/selected 状态；列表结构与统计在
+// applyWorkspace / 新建 / 排序 / 拖动等场景才完整重建。
+function syncActiveChapterRows() {
+  const list = $('#chapter-list');
+  if (!list) return;
+  const rows = $$('.chapter-row', list);
+  if (!rows.length) {
+    if (state.workspace && state.docs && Object.values(state.docs).some((doc) => doc.type === 'chapter')) {
+      renderChapterList();
+    }
+    return;
+  }
+  const selected = selectedChapterId();
+  rows.forEach((row) => {
+    const id = row.dataset.docId;
+    row.classList.toggle('active', id === state.activeId);
+    row.classList.toggle('selected', id === selected);
+  });
+}
+
+function syncActiveDocumentRows() {
+  syncActiveTree();
+  syncActiveChapterRows();
+}
+
 function renderChapterList() {
   const list = $('#chapter-list');
   if (!list) return;
@@ -3943,6 +4055,7 @@ function renderChapterList() {
       row.addEventListener('click', () => {
         if (Date.now() < (state.chapterDrag?.suppressClickUntil || 0)) return;
         state.chapterSelectedId = doc.id;
+        syncActiveChapterRows();
         openDoc(doc.id);
       });
       row.addEventListener('dblclick', () => renameDoc(doc.id));
@@ -4382,6 +4495,7 @@ async function openDoc(docId, options = {}) {
       duration: 7000,
     });
   }
+  // 先沿用工作区清单里的字数千毫秒级显示正文；精确字数在首帧之后补算。
   tab = {
     docId,
     meta: { ...meta, ...(data.doc || {}) },
@@ -4389,7 +4503,9 @@ async function openDoc(docId, options = {}) {
     content,
     styles,
     savedContent: content,
-    savedWordCount: countWords(content),
+    savedWordCount: Math.max(0, Math.round(Number(meta.wordCount ?? data.doc?.wordCount ?? 0) || 0)),
+    wordCountContent: null,
+    wordCountValue: null,
     diskHash: data.hash || null,
     eol: data.eol || '\n',
     encoding: data.encoding || 'utf8',
@@ -4493,24 +4609,30 @@ async function activateTab(docId, options = {}) {
   if (state.annotationPopup.open) closeAnnotationPopup({ flush: true });
   closeAnnotationPicker();
   const current = activeTab();
+  let pendingSave = null;
   if (current) {
     const sel = state.editor.getSelection();
     current.selection = { from: sel.from, to: sel.to };
     current.scroll = state.editor.getScroll();
-    if (current.dirty) await saveTab(current, { silent: true });
+    // 旧标签的磁盘写入与切换并行进行，不再挡住新文档的正文显示；
+    // openDoc 仍会在最后等待它完成，保持调用方的确定性。
+    if (current.dirty) pendingSave = saveTab(current, { silent: true });
   }
   const tab = state.tabs.find((t) => t.docId === docId);
-  if (!tab) return;
+  if (!tab) {
+    if (pendingSave) await pendingSave;
+    return;
+  }
   const restoreSelection = tab.selection ? { ...tab.selection } : null;
   const restoreScroll = tab.scroll || 0;
+  const docPath = tab.meta?.path || state.docs[docId]?.path || '';
   hideThesaurus();
   closeAnnotationPicker();
   state.activeId = docId;
   state.suppressChange = true;
-  state.editor.setDoc(tab.content);
-  state.editor.setStyles(tab.styles || []);
+  // 一次创建状态时同时带入样式与文档路径，去掉额外的 setStyles / setDocContext 重配置事务。
+  state.editor.setDoc(tab.content, { styles: tab.styles || [], docPath, docId });
   state.suppressChange = false;
-  state.editor.setDocContext({ docPath: tab.meta?.path || state.docs[docId]?.path || '', docId });
   state.editor.setReadOnly(state.readOnly);
   if (restoreSelection) {
     state.editor.setSelection(restoreSelection.from, restoreSelection.to, false);
@@ -4527,8 +4649,7 @@ async function activateTab(docId, options = {}) {
     $('#note-editor').hidden = true;
   }
   renderTabs();
-  renderTree();
-  renderChapterList();
+  syncActiveDocumentRows();
   renderResearchTabs();
   updateStatus();
   renderOutline();
@@ -4538,6 +4659,7 @@ async function activateTab(docId, options = {}) {
     requestAnimationFrame(() => state.editor.jumpToLine(options.line, options.column || 0));
   }
   if (options.focus !== false) requestAnimationFrame(() => state.editor.focus());
+  if (pendingSave) await pendingSave;
 }
 
 async function closeTab(docId) {
@@ -5048,6 +5170,14 @@ function renderNotes() {
   }
 }
 
+// 旧版本新建便签时会写入固定的“正文草稿……”占位文本；它不是用户内容，
+// 打开时按空正文处理，保存后自然清掉，改由 textarea 的 placeholder 提示。
+function stripLegacyNotePlaceholder(body) {
+  const text = String(body ?? '');
+  const match = text.match(/^([\s\S]*?)(?:^|\n)正文草稿……[ \t]*(?:\r?\n)*$/);
+  return match ? match[1] : text;
+}
+
 async function openNote(noteId) {
   const note = state.notes.find((n) => n.id === noteId);
   if (!note) return;
@@ -5069,7 +5199,7 @@ async function openNote(noteId) {
   const full = data.content || '';
   state.note.fullContent = full;
   state.note.dirty = false;
-  const body = full.replace(/^#\s+.*\n+/, '');
+  const body = stripLegacyNotePlaceholder(full.replace(/^#\s+.*\n+/, ''));
   $('#note-title').value = note.title || '';
   $('#note-status').value = note.status || 'inbox';
   $('#note-tags').value = (note.tags || []).join(', ');
@@ -5296,7 +5426,7 @@ async function loadExternalIntoDoc(tab, external) {
   tab.content = adopted.content;
   tab.styles = Array.isArray(adopted.styles) ? adopted.styles : [];
   tab.savedContent = adopted.content;
-  tab.savedWordCount = countWords(adopted.content);
+  setTabWordCount(tab, countWords(adopted.content));
   tab.diskHash = adopted.hash || null;
   tab.dirty = false;
   tab.conflict = false;
@@ -5357,7 +5487,7 @@ async function processExternalQueue() {
         // resolve: adopt the hash and clear the dirty flag silently.
         if (external.content === tab.content) {
           tab.savedContent = external.content;
-          tab.savedWordCount = countWords(external.content);
+          setTabWordCount(tab, countWords(external.content));
           tab.diskHash = external.hash || tab.diskHash;
           tab.dirty = false;
           tab.conflict = false;
@@ -5406,7 +5536,7 @@ async function processExternalQueue() {
             continue;
           }
           tab.savedContent = tab.content;
-          tab.savedWordCount = countWords(tab.content);
+          setTabWordCount(tab, countWords(tab.content));
           tab.diskHash = result.hash || null;
           tab.dirty = false;
           tab.conflict = false;
@@ -7750,6 +7880,7 @@ async function init() {
   const boot = await bridge.boot();
   if (boot.error) {
     setHTML(document.body, `<div class="empty-hint">启动失败：${escapeHtml(boot.message || '')}</div>`);
+    signalRendererFirstFrame();
     return;
   }
   state.settings = boot.settings;
@@ -10586,7 +10717,7 @@ async function reloadOpenDoc(docId) {
   const selection = wasActive ? state.editor.getSelection() : tab.selection;
   tab.content = data.content;
   tab.savedContent = data.content;
-  tab.savedWordCount = countWords(data.content);
+  setTabWordCount(tab, countWords(data.content));
   tab.dirty = false;
   tab.meta = { ...tab.meta, ...(data.doc || {}) };
   if (state.docs[docId]) state.docs[docId] = { ...state.docs[docId], ...(data.doc || {}) };
@@ -10989,7 +11120,6 @@ function handleMenuCommand(command) {
       openWorkspaceDialog();
       break;
     case 'new-doc':
-      if (!state.workspace) return openCreateWorkspaceModal('normal');
       createUntitledTxt();
       break;
     case 'save':
@@ -12978,28 +13108,68 @@ function defaultParentFolder() {
   return '';
 }
 
-async function createUntitledTxt() {
-  if (!state.workspace) {
+let creatingUntitledTxt = false;
+
+// 没有打开工作区时，“新建文档”直接使用 Documents/MoCoWord 作为默认位置；
+// 已存在同名工作区则复用，不存在才创建，避免每次点击都弹位置/名称对话框。
+async function ensureDefaultWorkspaceForNewDoc() {
+  if (state.workspace && !state.workspace.locked) return true;
+  if (typeof bridge.openDefaultWorkspace !== 'function') {
     toast('请先打开一个工作区', { type: 'error' });
-    return;
+    return false;
   }
-  if (state.workspace.fileOnly) {
-    openVaultFilesModal();
-    return;
+  const result = await bridge.openDefaultWorkspace();
+  if (!result) {
+    toast('打开工作区失败', { type: 'error' });
+    return false;
   }
-  const current = activeDoc();
-  const parent =
-    current && current.type === 'chapter' && current.path.includes('/')
-      ? current.path.slice(0, current.path.lastIndexOf('/'))
-      : '';
-  const result = await bridge.createDoc({ parent, name: '无标题.txt', type: 'chapter' });
-  if (result?.error) {
-    toast(result.message || '创建失败', { type: 'error' });
-    return;
+  if (result.error) {
+    toast(result.message || '打开工作区失败', { type: 'error' });
+    return false;
   }
-  const data = await refreshWorkspaceState();
-  if (data) await openDoc(result.doc.id);
-  toast('已创建 txt；可在文件列表中重命名', { type: 'success', duration: 2400 });
+  if (result.locked) {
+    state.pendingVault = result;
+    openUnlockModal(result);
+    return false;
+  }
+  applyWorkspace(result, { skipAutoOpen: true });
+  return Boolean(state.workspace);
+}
+
+async function createUntitledTxt() {
+  if (creatingUntitledTxt) return;
+  creatingUntitledTxt = true;
+  try {
+    if (!state.workspace) {
+      const ok = await ensureDefaultWorkspaceForNewDoc();
+      if (!ok) return;
+    }
+    if (!state.workspace) {
+      toast('请先打开一个工作区', { type: 'error' });
+      return;
+    }
+    if (state.workspace.fileOnly) {
+      openVaultFilesModal();
+      return;
+    }
+    const current = activeDoc();
+    const parent =
+      current && current.type === 'chapter' && current.path.includes('/')
+        ? current.path.slice(0, current.path.lastIndexOf('/'))
+        : '';
+    const result = await bridge.createDoc({ parent, name: '无标题.txt', type: 'chapter' });
+    if (result?.error) {
+      toast(result.message || '创建失败', { type: 'error' });
+      return;
+    }
+    const data = await refreshWorkspaceState();
+    if (data) await openDoc(result.doc.id);
+    toast('已创建 txt；可在文件列表中重命名', { type: 'success', duration: 2400 });
+  } catch (_) {
+    toast('创建失败', { type: 'error' });
+  } finally {
+    creatingUntitledTxt = false;
+  }
 }
 
 function openNewDocModal(parentHint = null) {
@@ -14667,7 +14837,7 @@ async function restoreVersion(docId, version) {
   if (tab) {
     tab.content = result.content;
     tab.savedContent = result.content;
-    tab.savedWordCount = countWords(result.content);
+    setTabWordCount(tab, countWords(result.content));
     tab.dirty = false;
     if (result.doc) tab.meta = { ...(tab.meta || {}), ...result.doc };
     if (state.activeId === docId) {
@@ -16939,14 +17109,8 @@ function bindHeaderEvents() {
     ];
     showContextMenu(items, rect.left, rect.bottom + 4);
   });
-  $('#btn-new-doc').addEventListener('click', () => {
-    if (!state.workspace) return openCreateWorkspaceModal('normal');
-    createUntitledTxt();
-  });
-  $('#btn-tool-new').addEventListener('click', () => {
-    if (!state.workspace) return openCreateWorkspaceModal('normal');
-    createUntitledTxt();
-  });
+  $('#btn-new-doc').addEventListener('click', () => createUntitledTxt());
+  $('#btn-tool-new').addEventListener('click', () => createUntitledTxt());
   $('#fmt-bold').addEventListener('click', () => {
     if (activeTab()) toggleStyle('font-weight', 'bold');
   });
@@ -17146,7 +17310,7 @@ function bindHeaderEvents() {
 });
   $('#btn-empty-chapter').addEventListener('click', () => {
     if (state.workspace?.fileOnly) return;
-    openNewDocModal();
+    createUntitledTxt();
   });
 }
 
@@ -17154,10 +17318,7 @@ function bindSidebarEvents() {
   $$('#side-tabs .side-tab').forEach((button) => {
     button.addEventListener('click', () => showSide(button.dataset.side));
   });
-  $('#btn-new-chapter').addEventListener('click', () => {
-    if (!state.workspace) return openCreateWorkspaceModal('normal');
-    openNewDocModal();
-  });
+  $('#btn-new-chapter').addEventListener('click', () => createUntitledTxt());
   $('#btn-new-folder').addEventListener('click', () => {
     if (!state.workspace) return;
     openNewFolderModal('');
@@ -17196,10 +17357,7 @@ function bindSidebarEvents() {
   $('#btn-chapter-sort-dir').addEventListener('click', () =>
     setChapterSort({ dir: state.chapterSort.dir === 'desc' ? 'asc' : 'desc' })
   );
-  $('#btn-chapter-new').addEventListener('click', () => {
-    if (!state.workspace) return openCreateWorkspaceModal('normal');
-    openNewDocModal();
-  });
+  $('#btn-chapter-new').addEventListener('click', () => createUntitledTxt());
   bindChapterDnd();
 }
 
@@ -17782,14 +17940,7 @@ async function changeMetaPath(nextPath) {
 
 function bindWelcomeEvents() {
   $('#welcome-open').addEventListener('click', openWorkspaceDialog);
-  $('#welcome-new-doc').addEventListener('click', async () => {
-    if (state.workspace) {
-      createUntitledTxt();
-      return;
-    }
-    await openWorkspaceDialog();
-    if (state.workspace) createUntitledTxt();
-  });
+  $('#welcome-new-doc').addEventListener('click', () => createUntitledTxt());
   $('#welcome-new').addEventListener('click', () => openCreateWorkspaceModal('normal'));
   $('#welcome-vault').addEventListener('click', () => openCreateWorkspaceModal('vault'));
   $('#welcome-restore').addEventListener('click', () => openBackupPanel());
@@ -18040,7 +18191,7 @@ function handleGlobalKeydown(event) {
   }
   if (mod && key === 'n') {
     event.preventDefault();
-    if (state.workspace) createUntitledTxt();
+    createUntitledTxt();
     return;
   }
   if (mod && key === 'w') {

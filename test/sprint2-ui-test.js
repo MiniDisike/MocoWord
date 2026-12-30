@@ -592,6 +592,13 @@ async function phaseVault(app, data, base) {
   await app.waitFor("document.querySelector('#workspace-name').textContent.includes('Sprint2 保险箱')", 8000);
   await app.waitFor("document.querySelector('.cm-image-block img')?.naturalWidth > 0", 10000, 'vault image');
   await app.screenshot('sprint2-13-vault-image.png');
+  const previewReachable = await app.evaluate(`(() => {
+    const btn = document.querySelector('#btn-preview');
+    const rect = btn.getBoundingClientRect();
+    const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return Boolean(top && (top === btn || btn.contains(top)));
+  })()`);
+  assert.strictEqual(previewReachable, true, 'preview button stays clickable when inspector is open');
   await app.click('#btn-preview');
   await app.waitFor("document.querySelector('.preview-book img')?.naturalWidth > 0", 10000, 'vault preview image');
   await app.screenshot('sprint2-14-vault-preview.png');

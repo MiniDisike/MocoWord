@@ -317,7 +317,9 @@ async function testTrashNormal() {
   const researchAfterNote = (await ws.readDoc(research.id)).content;
   assert(researchAfterNote.includes(note.note.id), 'note link restored');
   assert(researchAfterNote.includes('【回收便签】'), 'note link label restored');
-  assert((await ws.readDoc(note.note.docId)).content.includes('正文草稿'), 'note content restored');
+  const restoredNoteDoc = await ws.readDoc(note.note.docId);
+  assert(restoredNoteDoc.content.includes('> 摘自：'), 'note quote content restored');
+  assert(!restoredNoteDoc.content.includes('正文草稿'), 'note no longer writes fake draft placeholder');
 
   
   const research2 = await ws.createResearchDoc('第二资料');
@@ -508,7 +510,9 @@ async function testTrashVault() {
   assert(!restoreNote.error, 'vault restore note');
   assert(reopened.manifest.notes.some((item) => item.id === note.note.id), 'vault note metadata restored');
   assert((await reopened.readDoc(research.id)).content.includes(note.note.id), 'vault note link restored');
-  assert((await reopened.readDoc(note.note.docId)).content.includes('正文草稿'), 'vault note content restored');
+  const reopenedNoteDoc = await reopened.readDoc(note.note.docId);
+  assert(reopenedNoteDoc.content.includes('> 摘自：'), 'vault note quote content restored');
+  assert(!reopenedNoteDoc.content.includes('正文草稿'), 'vault note no longer writes fake draft placeholder');
 
   
   const chapterDelete = await reopened.deleteEntry({ docId: chapter.id });

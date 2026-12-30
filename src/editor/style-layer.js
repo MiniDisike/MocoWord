@@ -50,8 +50,9 @@ function changesOf(transaction) {
 }
 
 export function createStyleField(initial = [], options = {}) {
+  let initialValue = initial;
   const field = StateField.define({
-    create: () => normalizeRanges(initial),
+    create: () => normalizeRanges(initialValue),
     update(value, transaction) {
       if (transaction.docChanged) {
         return mapRanges(value, changesOf(transaction));
@@ -129,6 +130,9 @@ export function createStyleField(initial = [], options = {}) {
     toggle,
     clear,
     setStyles,
+    setInitial: (next) => {
+      initialValue = Array.isArray(next) ? next : [];
+    },
     getStyles: (view) => view.state.field(field),
     styleAt,
     sameRanges,

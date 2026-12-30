@@ -170,6 +170,10 @@ async function testNormal() {
   assert(researchWithNote.includes('【便签 1】'), 'note link');
   const noteDoc = await ws.readDoc(noteRes.note.docId);
   assert(noteDoc.content.includes('沈砚把瞳中环按进掌心'), 'note quote');
+  assert(!noteDoc.content.includes('正文草稿'), 'new note body should stay empty for placeholder');
+  const blankNote = await ws.createNote({ title: '' });
+  const blankNoteDoc = await ws.readDoc(blankNote.note.docId);
+  assert.strictEqual(blankNoteDoc.content, `# ${blankNote.note.title}\n\n`, 'blank note only contains title');
   await ws.writeDoc({ docId: noteRes.note.docId, content: '# 镜子里的第七个人\n\n正文草稿\n' });
   const updatedNote = await ws.updateNote({ noteId: noteRes.note.id, title: '镜子里的第七个人', status: 'used', tags: ['伏笔', '卷三'] });
   assert.strictEqual(updatedNote.note.title, '镜子里的第七个人');
