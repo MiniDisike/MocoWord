@@ -3217,7 +3217,8 @@ function applyReadOnlyMode(value, data = null) {
   updateAnnotationUi();
 }
 
-function applyWorkspace(data) {
+function applyWorkspace(data, options = {}) {
+  const hydrationToken = (state.hydrationToken = (state.hydrationToken || 0) + 1);
   closeReader();
   closeImportDialogForSafety();
   closeAnnotationPopup({ flush: false });
@@ -3276,7 +3277,7 @@ function applyWorkspace(data) {
   applyReadOnlyMode(state.readOnly, data);
   updateStatus();
   updateAnnotationUi();
-  refreshAssetStats().catch(() => {});
+  if (!options.quickHydration) scheduleAssetStatsRefresh(300);
   const first = Object.values(state.docs)
     .filter((doc) => doc.type === 'chapter')
     .sort((a, b) => (a.order || 0) - (b.order || 0) || a.path.localeCompare(b.path, 'zh-Hans-CN', { numeric: true }))[0];
@@ -3284,12 +3285,17 @@ function applyWorkspace(data) {
     first ||
     Object.values(state.docs)
       .filter((doc) => doc.type === 'research')
-      .sort((a, b) => a.path.localeCompare(b.path, 'zh-Hans-CN', { numeric: true }))[0];
+      .sort((a, b) => a.path.localeCompare(b.path, 'zh-Hans-CN', { numeric: true }))[0] ||
+    (data.quick ? Object.values(state.docs)[0] : null);
+  let hydrationOpening = null;
   if (pendingOpen) {
-    openFilesInWorkspace(pendingOpen.files);
+    hydrationOpening = openFilesInWorkspace(pendingOpen.files);
     if (pendingOpen.note) toast(pendingOpen.note, { type: 'success', duration: 3200 });
   } else if (firstAny) {
-    openDoc(firstAny.id);
+    hydrationOpening = openDoc(firstAny.id);
+  }
+  if (options.quickHydration) {
+    hydrateWorkspaceAfterPaint(data.root, hydrationOpening, hydrationToken).catch(() => {});
   }
   const emptyTitle = $('#editor-empty h2');
   const emptyText = $('#editor-empty p');
@@ -3339,6 +3345,91 @@ async function openFilesInWorkspace(files) {
   }
 }
 
+// 直接打开单个文件时，先只把目标文档交给界面，避免为了画一棵包含整个父目录的
+// 文件树/章节列表而阻塞首屏；目录索引在目标文档显示后再补齐。
+function filterWorkspaceForOpenFiles(workspace, files) {
+  if (!workspace || !Array.isArray(files) || !files.length) return workspace;
+  const wantedPaths = new Set(files);
+  const allDocs = workspace.docs || {};
+  const targetDocs = Object.values(allDocs).filter((doc) => wantedPaths.has(doc.path));
+  if (!targetDocs.length) return workspace;
+  if (targetDocs.length >= Object.keys(allDocs).length) return workspace;
+  const keepIds = new Set(targetDocs.map((doc) => doc.id));
+  const docs = {};
+  for (const doc of targetDocs) docs[doc.id] = doc;
+  const filterNodes = (nodes) => {
+    const out = [];
+    for (const node of nodes || []) {
+      if (node.type === 'folder') {
+        const children = filterNodes(node.children || []);
+        if (children.length) out.push({ ...node, children });
+      } else if (keepIds.has(node.docId)) {
+        out.push(node);
+      }
+    }
+    return out;
+  };
+  const tree = filterNodes(workspace.tree || []);
+  const volumeIds = new Set(targetDocs.map((doc) => doc.volumeId).filter(Boolean));
+  const volumes = (workspace.volumes || []).filter((volume) => volumeIds.has(volume.id));
+  const researchDocs = (workspace.researchDocs || []).filter((item) => keepIds.has(item.docId));
+  const notes = (workspace.notes || []).filter((note) => keepIds.has(note.docId));
+  return {
+    ...workspace,
+    docs,
+    tree,
+    volumes,
+    researchDocs,
+    notes,
+    library: { entities: [], mentions: [] },
+    defaultResearchDocId:
+      workspace.defaultResearchDocId && keepIds.has(workspace.defaultResearchDocId)
+        ? workspace.defaultResearchDocId
+        : null,
+    quick: true,
+  };
+}
+
+async function hydrateWorkspaceAfterPaint(root, opening, token) {
+  try {
+    await opening;
+  } catch (_) {
+    // 打开目标文档失败时也继续恢复完整工作区，避免侧栏停留在单文件视图。
+  }
+  await new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  if (token !== state.hydrationToken || !state.workspace?.quick) return;
+  if (String(state.workspace.root || '').toLowerCase() !== String(root || '').toLowerCase()) return;
+  let data = null;
+  try {
+    data = await bridge.currentWorkspace();
+  } catch (_) {
+    data = null;
+  }
+  if (!data || data.error) return;
+  if (token !== state.hydrationToken || !state.workspace?.quick) return;
+  if (String(state.workspace.root || '').toLowerCase() !== String(root || '').toLowerCase()) return;
+  syncWorkspaceData(data);
+  if (data.quick) {
+    // 极少数情况下主进程仍在后台补扫：稍后再取一次完整工作区。
+    setTimeout(() => {
+      hydrateWorkspaceAfterPaint(root, null, token).catch(() => {});
+    }, 250);
+    return;
+  }
+  scheduleAssetStatsRefresh(80);
+}
+
+function workspaceHasFiles(files) {
+  const docs = Object.values(state.docs || {});
+  return (Array.isArray(files) ? files : []).every((rel) => docs.some((doc) => doc.path === rel));
+}
 
 function handleOpenFilesRequest(payload) {
   if (!payload || !payload.workspace) return;
@@ -3351,10 +3442,22 @@ function handleOpenFilesRequest(payload) {
     state.workspace.root &&
     String(workspace.root).toLowerCase() === String(state.workspace.root).toLowerCase() &&
     !state.vaultLocked;
+  const incomingQuick = workspace.quick === true;
   if (sameWorkspace) {
+    // 同一工作区里再次从资源管理器点击文件：界面已经有完整状态时只打开目标标签，
+    // 不重新渲染整棵树和章节列表。
+    if ((payload.reusedWorkspace === true || incomingQuick) && workspaceHasFiles(files)) {
+      openFilesInWorkspace(files);
+      if (note) toast(note, { type: 'success', duration: 3200 });
+      return;
+    }
     syncWorkspaceData(workspace);
-    openFilesInWorkspace(files);
+    const opening = openFilesInWorkspace(files);
     if (note) toast(note, { type: 'success', duration: 3200 });
+    if (incomingQuick) {
+      const token = state.hydrationToken;
+      hydrateWorkspaceAfterPaint(workspace.root, opening, token).catch(() => {});
+    }
     return;
   }
   state.pendingOpenFiles = { root: workspace.root || '', files, note };
@@ -3362,7 +3465,12 @@ function handleOpenFilesRequest(payload) {
     openUnlockModal(workspace);
     return;
   }
-  applyWorkspace(workspace);
+  const quickWorkspace = filterWorkspaceForOpenFiles(workspace, files);
+  if (quickWorkspace !== workspace || quickWorkspace.quick === true) {
+    applyWorkspace(quickWorkspace, { quickHydration: true });
+  } else {
+    applyWorkspace(workspace);
+  }
 }
 
 function syncWorkspaceData(data, { keepEditor = true } = {}) {
@@ -5589,6 +5697,25 @@ function renderSecurity() {
   updateImportEntryPoints();
 }
 
+let assetStatsTimer = null;
+
+function assetStatsPanelVisible() {
+  const panel = $('#insp-security');
+  if (!panel || panel.hidden || panel.offsetParent === null) return false;
+  const block = $('#asset-stats-block');
+  return Boolean(block && !block.hidden);
+}
+
+function scheduleAssetStatsRefresh(delay = 0) {
+  if (assetStatsTimer) clearTimeout(assetStatsTimer);
+  assetStatsTimer = setTimeout(() => {
+    assetStatsTimer = null;
+    if (!state.workspace || !state.settings) return;
+    if (!assetStatsPanelVisible()) return;
+    refreshAssetStats().catch(() => {});
+  }, Math.max(0, Number(delay) || 0));
+}
+
 async function refreshAssetStats() {
   if (!state.workspace) {
     const node = $('#asset-stats');
@@ -7652,6 +7779,8 @@ async function init() {
     if (boot.workspace.locked) {
       state.pendingVault = boot.workspace;
       openUnlockModal(boot.workspace);
+    } else if (boot.workspace.quick === true) {
+      applyWorkspace(boot.workspace, { quickHydration: true });
     } else {
       applyWorkspace(boot.workspace);
     }

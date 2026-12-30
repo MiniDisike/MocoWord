@@ -271,12 +271,22 @@ async function openFilesFromPaths(paths) {
   const dir = path.dirname(files[0]);
   logStartup('open-files', `count=${files.length}`);
   let state;
+  const reusedWorkspace = Boolean(
+    manager?.current && path.resolve(manager.current.root) === path.resolve(dir)
+  );
+  const quickFile =
+    !reusedWorkspace && files.length === 1 && path.extname(files[0]).toLowerCase() !== '.docx'
+      ? files[0]
+      : null;
   try {
-    if (manager?.current && path.resolve(manager.current.root) === path.resolve(dir)) {
+    if (reusedWorkspace) {
       state = manager.getState();
     } else {
       const metaDir = await externalWorkspaceMetaDir(dir);
-      state = await manager.open(dir, metaDir ? { metaDir } : {});
+      const openOptions = metaDir ? { metaDir } : {};
+      if (quickFile) openOptions.quickFile = quickFile;
+      state = await manager.open(dir, openOptions);
+      if (state?.quick) logStartup('open-files-quick', `file=${path.basename(files[0])}`);
     }
   } catch (err) {
     logStartup('open-files-error', err && err.message);
@@ -290,10 +300,19 @@ async function openFilesFromPaths(paths) {
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
     return !indexed.has(rel.split(path.sep).join('/'));
   });
-  if (needsRescan && manager?.current && manager.current.type === 'normal' && !manager.current.readOnly) {
+  let rescanned = false;
+  // 刚打开的普通工作区已经在 open() 内完成 reconcile，无需为了同目录新文件再全量扫描一次。
+  if (
+    needsRescan &&
+    reusedWorkspace &&
+    manager?.current &&
+    manager.current.type === 'normal' &&
+    !manager.current.readOnly
+  ) {
     try {
       state = await manager.rescanCurrent();
       root = state?.root || root;
+      rescanned = true;
       logStartup('open-files-rescan', `count=${files.length}`);
     } catch (err) {
       logStartup('open-files-rescan-error', err && err.message);
@@ -333,6 +352,7 @@ async function openFilesFromPaths(paths) {
     workspace: state,
     files: relative,
     note: importedCount ? 'Word 文档已转换为 Markdown 并导入' : '',
+    reusedWorkspace: reusedWorkspace && !rescanned && !importedCount,
   });
 }
 
@@ -1157,7 +1177,7 @@ wrap('app:boot', async () => {
       metaRoot: workspaceMetaRoot(settings),
       defaultMetaRoot: defaultWorkspaceMetaRoot(),
     },
-    workspace: manager.getState(),
+    workspace: manager.getBootState(),
     security: {
       keyProcess: keyBroker?.kind || 'local',
       keyBrokerReady,
@@ -1243,7 +1263,10 @@ wrap('workspace:open-dialog', async () => {
 });
 
 wrap('workspace:open-path', async (workspacePath) => manager.open(workspacePath));
-wrap('workspace:current', async () => manager.getState());
+wrap('workspace:current', async () => {
+  await manager.waitForHydration();
+  return manager.getState();
+});
 wrap('workspace:rescan', async () => manager.rescanCurrent());
 
 wrap('update:check', async () => {

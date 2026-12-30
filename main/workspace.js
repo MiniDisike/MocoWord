@@ -1059,12 +1059,14 @@ class BaseWorkspace {
     return volume;
   }
 
-  getTree() {
+  getTree(docs = null) {
+    const docsList = docs || this.allDocs();
     const rootNode = { type: 'folder', name: this.manifest.title, path: '', children: [] };
     const folderMap = new Map([['', rootNode]]);
     const volumeByTitle = new Map(this.manifest.volumes.map((v) => [v.title, v]));
     const ensureFolder = (folderPath) => {
       const rel = normalizeRel(folderPath);
+      if (!rel) return rootNode;
       if (folderMap.has(rel)) return folderMap.get(rel);
       const parent = ensureFolder(posixDirname(rel));
       const node = {
@@ -1077,8 +1079,18 @@ class BaseWorkspace {
       folderMap.set(rel, node);
       return node;
     };
-    for (const folder of this.manifest.folders) ensureFolder(folder);
-    for (const doc of this.allDocs()) {
+    if (docs) {
+      for (const doc of docsList) {
+        let dir = posixDirname(doc.path);
+        while (dir) {
+          ensureFolder(dir);
+          dir = posixDirname(dir);
+        }
+      }
+    } else {
+      for (const folder of this.manifest.folders) ensureFolder(folder);
+    }
+    for (const doc of docsList) {
       const parent = ensureFolder(posixDirname(doc.path));
       parent.children.push({
         type: 'file',
@@ -1119,8 +1131,19 @@ class BaseWorkspace {
     return rootNode.children;
   }
 
-  getPublicState() {
-    const researchDocs = this.manifest.researchDocs
+  getPublicState(options = {}) {
+    const onlySet =
+      Array.isArray(options.onlyPaths) && options.onlyPaths.length
+        ? new Set(options.onlyPaths.map((item) => normalizeRel(item)))
+        : null;
+    const docsList = onlySet
+      ? this.allDocs().filter((doc) => onlySet.has(doc.path))
+      : this.allDocs();
+    const keepIds = onlySet ? new Set(docsList.map((doc) => doc.id)) : null;
+    const researchIds = onlySet
+      ? this.manifest.researchDocs.filter((id) => keepIds.has(id))
+      : this.manifest.researchDocs;
+    const researchDocs = researchIds
       .map((id) => this.manifest.docs[id])
       .filter(Boolean)
       .sort((a, b) => naturalCompare(a.path, b.path))
@@ -1131,7 +1154,7 @@ class BaseWorkspace {
         default: doc.id === this.manifest.defaultResearchDocId,
       }));
     const docs = {};
-    for (const doc of this.allDocs()) {
+    for (const doc of docsList) {
       docs[doc.id] = {
         id: doc.id,
         path: doc.path,
@@ -1144,19 +1167,37 @@ class BaseWorkspace {
         indexed: doc.indexed !== false,
       };
     }
+    const volumeIds = onlySet
+      ? new Set(docsList.map((doc) => doc.volumeId).filter(Boolean))
+      : null;
+    const volumes = [...this.manifest.volumes]
+      .filter((volume) => !volumeIds || volumeIds.has(volume.id))
+      .sort((a, b) => (a.order || 0) - (b.order || 0));
+    const notes = onlySet
+      ? this.manifest.notes.filter(
+          (note) => keepIds.has(note.docId) || (note.sourceDocId && keepIds.has(note.sourceDocId))
+        )
+      : this.manifest.notes;
+    const library = onlySet
+      ? { entities: [], mentions: [] }
+      : this.getLibrary();
+    const defaultResearchDocId =
+      onlySet && !keepIds.has(this.manifest.defaultResearchDocId)
+        ? null
+        : this.manifest.defaultResearchDocId;
     return {
       type: this.type,
       root: this.root,
       name: this.manifest.title,
       title: this.manifest.title,
       author: this.manifest.author || '',
-      tree: this.getTree(),
+      tree: this.getTree(onlySet ? docsList : null),
       docs,
-      volumes: [...this.manifest.volumes].sort((a, b) => (a.order || 0) - (b.order || 0)),
+      volumes,
       researchDocs,
-      defaultResearchDocId: this.manifest.defaultResearchDocId,
-      notes: this.manifest.notes,
-      library: this.getLibrary(),
+      defaultResearchDocId,
+      notes,
+      library,
       orderMode: this.manifest.orderMode,
       lastBackupAt: this.manifest.lastBackupAt,
       fileOnly: this.manifest.fileOnly === true,
@@ -1173,6 +1214,7 @@ class BaseWorkspace {
         createdAt: asset.createdAt,
       })),
       locked: false,
+      ...(options.quick ? { quick: true } : {}),
     };
   }
 
@@ -4378,6 +4420,17 @@ class BaseWorkspace {
 
   async assetStats() {
     const assets = this.manifest.assets || [];
+    // 没有图片资产时无需读取全部文档正文；这一步在打开大文件夹时可能触发全量 I/O。
+    if (!assets.length) {
+      return {
+        count: 0,
+        totalBytes: 0,
+        missing: 0,
+        referenced: 0,
+        unused: 0,
+        limitBytes: imageAssets.MAX_IMAGE_BYTES,
+      };
+    }
     let totalBytes = 0;
     let missing = 0;
     for (const asset of assets) {
@@ -5051,8 +5104,9 @@ class NormalWorkspace extends BaseWorkspace {
     this._dirtyManifest = false;
   }
 
-  async open({ readOnly = false } = {}) {
+  async open({ readOnly = false, quickFile = null } = {}) {
     this.readOnly = readOnly === true;
+    this.quickRel = '';
     await fsp.mkdir(this.root, { recursive: true });
     const manifestPath = path.join(this.metaDir, 'project.json');
     let raw = null;
@@ -5066,6 +5120,64 @@ class NormalWorkspace extends BaseWorkspace {
       this.manifest.title = path.basename(this.root);
     }
     this.name = this.manifest.title;
+    if (quickFile) {
+      const abs = path.resolve(quickFile);
+      const relRaw = path.relative(this.root, abs);
+      if (relRaw && !relRaw.startsWith('..') && !path.isAbsolute(relRaw)) {
+        const rel = normalizeRel(relRaw);
+        const visiblePath = rel.split('/').every((part) => !isHiddenName(part));
+        let quickTypeAllowed = isTextFile(posixBasename(rel));
+        if (!quickTypeAllowed) {
+          try {
+            const quickSettings = await this.settingsStore?.load();
+            quickTypeAllowed =
+              quickSettings?.fileAssociations?.code === true &&
+              CODE_EXTS.has(path.extname(rel).toLowerCase());
+          } catch (_) {
+            // 设置读取失败时仍允许快速打开 .md / .markdown / .txt。
+          }
+        }
+        if (visiblePath && quickTypeAllowed) {
+          const existing = this.findDocByPath(rel);
+          if (!existing) {
+            let type = 'chapter';
+            if (rel.startsWith('资料/')) type = 'research';
+            else if (rel.startsWith('便签/')) type = 'note';
+            let updatedAt = nowIso();
+            try {
+              const stat = await fsp.stat(abs);
+              updatedAt = stat.mtime.toISOString();
+            } catch (_) {
+              // 文件可能在读取 stat 前被移走，保留默认时间即可。
+            }
+            const doc = {
+              id: uid('doc'),
+              path: rel,
+              title: deriveTitle('', posixBasename(rel)),
+              type,
+              volumeId: null,
+              order: Object.keys(this.manifest.docs).length + 1,
+              createdAt: nowIso(),
+              updatedAt,
+              wordCount: 0,
+              indexed: false,
+              lastAutoVersionAt: 0,
+            };
+            if (type === 'chapter') {
+              const volume = this.ensureVolumeForPath(rel);
+              doc.volumeId = volume.id;
+            }
+            this.manifest.docs[doc.id] = doc;
+            if (type === 'research' && !this.manifest.researchDocs.includes(doc.id)) {
+              this.manifest.researchDocs.push(doc.id);
+              if (!this.manifest.defaultResearchDocId) this.manifest.defaultResearchDocId = doc.id;
+            }
+          }
+          this.quickRel = rel;
+          return this;
+        }
+      }
+    }
     await this.reconcile();
     if (!this.readOnly) {
       await this.saveManifest();
@@ -5118,7 +5230,12 @@ class NormalWorkspace extends BaseWorkspace {
     const byPath = new Map(this.allDocs().map((doc) => [doc.path, doc]));
     const nextDocs = {};
     for (const filePath of effectiveFiles) {
-      const existing = byPath.get(filePath);
+      let existing = byPath.get(filePath);
+      if (!existing) {
+        // 快速打开期间创建的新文档可能尚未进入本轮的 byPath 快照。
+        existing = this.allDocs().find((doc) => doc.path === filePath);
+        if (existing) byPath.set(filePath, existing);
+      }
       let type = existing?.type;
       if (!type) {
         if (filePath.startsWith('资料/')) type = 'research';
@@ -5168,7 +5285,18 @@ class NormalWorkspace extends BaseWorkspace {
       });
       await Promise.all(workers);
     }
-    
+    // 保留扫描期间在快速打开视图中新建的文档，避免后台补扫把它们从清单里挤掉。
+    const scannedPaths = new Set(Object.values(nextDocs).map((doc) => doc.path));
+    for (const currentDoc of this.allDocs()) {
+      if (byPath.has(currentDoc.path) || scannedPaths.has(currentDoc.path)) continue;
+      try {
+        if (!fs.existsSync(safeJoin(this.root, currentDoc.path))) continue;
+      } catch (_) {
+        continue;
+      }
+      nextDocs[currentDoc.id] = currentDoc;
+      scannedPaths.add(currentDoc.path);
+    }
     this.manifest.docs = nextDocs;
     this.manifest.folders = [...new Set(folders)].sort(naturalCompare);
     const researchIds = Object.values(nextDocs)
@@ -6402,8 +6530,59 @@ class WorkspaceManager {
       }
       this.current = null;
     }
+    this._quickHydration = null;
     this.pendingVault = null;
     this.lockedVault = null;
+  }
+
+  _startQuickHydration(workspace) {
+    const run = (async () => {
+      try {
+        await workspace.reconcile();
+        if (!workspace.readOnly) {
+          await workspace.saveManifest();
+          try {
+            await workspace.maintainTrash();
+          } catch (_) {
+            // 后台清理失败不影响文档打开。
+          }
+        }
+      } catch (_) {
+        // 补扫失败时仍保留已载入的清单与快速打开的目标文档，后续可手动重新扫描。
+      } finally {
+        workspace.quickRel = '';
+      }
+    })();
+    workspace._quickHydration = run;
+    this._quickHydration = run;
+    const clear = () => {
+      if (this._quickHydration === run) this._quickHydration = null;
+      if (workspace._quickHydration === run) workspace._quickHydration = null;
+    };
+    run.then(clear, clear);
+    return run;
+  }
+
+  async waitForHydration() {
+    const pending = this._quickHydration;
+    if (!pending) return;
+    try {
+      await pending;
+    } catch (_) {
+      // _startQuickHydration 内部已处理错误，这里只负责等待。
+    }
+  }
+
+  getBootState() {
+    const current = this.current;
+    if (current && current.type === 'normal') {
+      const quickRel = current.quickRel || current._bootQuickRel || '';
+      if (quickRel) {
+        if (current._bootQuickRel) current._bootQuickRel = '';
+        return current.getPublicState({ onlyPaths: [quickRel], quick: true });
+      }
+    }
+    return this.getState();
   }
 
   async open(root, options = {}) {
@@ -6421,7 +6600,7 @@ class WorkspaceManager {
       };
     }
     const workspace = new NormalWorkspace(root, this.settingsStore, undefined, options);
-    await workspace.open();
+    await workspace.open({ quickFile: options.quickFile || null });
     this.current = workspace;
     this.pendingVault = null;
     this.attachWatcher(workspace);
@@ -6432,6 +6611,13 @@ class WorkspaceManager {
         type: 'normal',
         name: workspace.manifest.title,
       });
+    }
+    if (workspace.quickRel) {
+      const rel = workspace.quickRel;
+      workspace._bootQuickRel = rel;
+      const quickState = workspace.getPublicState({ onlyPaths: [rel], quick: true });
+      this._startQuickHydration(workspace);
+      return quickState;
     }
     return workspace.getPublicState();
   }
@@ -6497,6 +6683,7 @@ class WorkspaceManager {
   }
 
   async rescanCurrent() {
+    await this.waitForHydration();
     const current = this.current;
     if (!current) return this.getState();
     if (current.type === 'normal' && !current.readOnly) {
@@ -6628,6 +6815,7 @@ class WorkspaceManager {
   }
 
   async close() {
+    await this.waitForHydration();
     this.stopWatcher();
     if (this.current && this.current.type === 'vault') this.current.lock();
     this.current = null;
