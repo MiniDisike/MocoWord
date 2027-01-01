@@ -1,19 +1,19 @@
 {
   "generatedAt": "2026-12-21T17:17:43.024Z",
-  "count": 2115,
+  "count": 2126,
   "patternCount": 316,
   "entries": [
-    {
-      "key": "-moco导入",
-      "files": [
-        "main.js"
-      ],
-      "occurrences": 1
-    },
     {
       "key": "- {0} 第 {1} 行：{2}{3}",
       "files": [
         "main/export.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "-moco导入",
+      "files": [
+        "main.js"
       ],
       "occurrences": 1
     },
@@ -1278,6 +1278,13 @@
       "occurrences": 1
     },
     {
+      "key": "保存当前文档",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "保存后重新计算没有命中，未执行替换。",
       "files": [
         "src/renderer.js"
@@ -1346,6 +1353,13 @@
         "src/renderer.js"
       ],
       "occurrences": 4
+    },
+    {
+      "key": "保存资料集",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
     },
     {
       "key": "保留“365 天强制解锁”（默认开启）",
@@ -3434,11 +3448,25 @@
       "occurrences": 1
     },
     {
+      "key": "打开文件",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "打开文件夹",
       "files": [
         "src/index.html"
       ],
       "occurrences": 2
+    },
+    {
+      "key": "打开文件失败：{0}",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
     },
     {
       "key": "打开一个文件夹，开始写故事。",
@@ -3672,6 +3700,13 @@
       "occurrences": 1
     },
     {
+      "key": "当前环境不支持复制全部格式",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "当前环境不支持剪贴板",
       "files": [
         "src/renderer.js"
@@ -3731,6 +3766,13 @@
       "key": "当前文档大纲",
       "files": [
         "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "当前文档与批注、图片等资料，保存为 .mocoword 资料包",
+      "files": [
+        "src/renderer.js"
       ],
       "occurrences": 1
     },
@@ -4363,6 +4405,14 @@
       "occurrences": 2
     },
     {
+      "key": "点击后按下新的快捷键",
+      "files": [
+        "src/index.html",
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "点击替换",
       "files": [
         "src/renderer.js"
@@ -4385,6 +4435,13 @@
     },
     {
       "key": "点击正文里的朱砂序号或字间“∧”标记会打开批注小窗；每扇小窗顶部还能单独换字体、文字色与背景色。这里是所有新批注的默认样式，默认比正文小一号、朱砂红字。",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "点击左侧按钮后按下 2 键或 3 键组合（需包含 Ctrl、Alt 或 Shift，例如 Ctrl+Q、Alt+Shift+Q）。按 Esc 取消；保存后立即生效。",
       "files": [
         "src/index.html"
       ],
@@ -4906,11 +4963,25 @@
       "occurrences": 1
     },
     {
+      "key": "复制全部格式",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "复制失败",
       "files": [
         "src/renderer.js"
       ],
       "occurrences": 3
+    },
+    {
+      "key": "复制失败：{0}",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
     },
     {
       "key": "复制文件路径",
@@ -6109,6 +6180,27 @@
       "occurrences": 3
     },
     {
+      "key": "近义词快捷键",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "近义词快捷键已恢复为 {0}",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "近义词快捷键已设为 {0}",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "晋语",
       "files": [
         "src/renderer.js"
@@ -6156,6 +6248,14 @@
         "src/renderer.js"
       ],
       "occurrences": 1
+    },
+    {
+      "key": "卷集",
+      "files": [
+        "src/index.html",
+        "src/renderer.js"
+      ],
+      "occurrences": 2
     },
     {
       "key": "开启批注模式",
@@ -6251,6 +6351,13 @@
     },
     {
       "key": "跨卷移动是一次有回滚的移动事务：会更新文件路径、所属卷和资料文档里的卷标记，但不会改变 docId。",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "快捷键需使用 Ctrl、Alt 或 Shift，不支持 Win / Command 键",
       "files": [
         "src/renderer.js"
       ],
@@ -6624,6 +6731,13 @@
         "main/export.js"
       ],
       "occurrences": 2
+    },
+    {
+      "key": "没有可复制的内容",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
     },
     {
       "key": "没有命中，未执行替换。",
@@ -7015,36 +7129,11 @@
       "occurrences": 1
     },
     {
-      "key": "新建 txt",
-      "files": [
-        "src/index.html",
-        "src/renderer.js"
-      ],
-      "occurrences": 2
-    },
-    {
-      "key": "新建 txt（Ctrl+N）",
+      "key": "墨夜",
       "files": [
         "src/index.html"
       ],
-      "occurrences": 2
-    },
-    {
-      "key": "已创建 txt；可在文件列表中重命名",
-      "files": [
-        "src/renderer.js"
-      ],
       "occurrences": 1
-    },
-    {
-      "key": "MoCoWord",
-      "files": [
-        "main.js",
-        "src/index.html",
-        "src/renderer.js",
-        "src/splash.html"
-      ],
-      "occurrences": 7
     },
     {
       "key": "墨Co · 本地优先 · 你的文字只属于你",
@@ -7142,13 +7231,6 @@
       "key": "墨Co正在启动",
       "files": [
         "src/splash.html"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "墨夜",
-      "files": [
-        "src/index.html"
       ],
       "occurrences": 1
     },
@@ -7878,6 +7960,20 @@
       "occurrences": 1
     },
     {
+      "key": "请按快捷键…",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "请按下 2 键或 3 键组合，按 Esc 取消",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "请处理以下问题后重试（当前选择与设置已保留）：",
       "files": [
         "src/renderer.js"
@@ -7886,6 +7982,13 @@
     },
     {
       "key": "请检查文件是否完整。",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "请输入 2 键或 3 键组合，并且至少包含 Ctrl、Alt 或 Shift",
       "files": [
         "src/renderer.js"
       ],
@@ -10476,6 +10579,13 @@
       "occurrences": 1
     },
     {
+      "key": "文件已创建，但未能打开；请刷新文件列表后重试",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "文件预览",
       "files": [
         "src/renderer.js"
@@ -11101,6 +11211,29 @@
         "src/renderer.js"
       ],
       "occurrences": 1
+    },
+    {
+      "key": "新建 md",
+      "files": [
+        "src/index.html",
+        "src/renderer.js"
+      ],
+      "occurrences": 2
+    },
+    {
+      "key": "新建 txt",
+      "files": [
+        "src/index.html",
+        "src/renderer.js"
+      ],
+      "occurrences": 2
+    },
+    {
+      "key": "新建 txt（Ctrl+N）",
+      "files": [
+        "src/index.html"
+      ],
+      "occurrences": 2
     },
     {
       "key": "新建保险箱",
@@ -11922,6 +12055,20 @@
       "occurrences": 1
     },
     {
+      "key": "已创建 md；可在文件列表中重命名",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "已创建 txt；可在文件列表中重命名",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "已存档为「{0}」",
       "files": [
         "src/renderer.js"
@@ -11997,6 +12144,20 @@
         "src/renderer.js"
       ],
       "occurrences": 2
+    },
+    {
+      "key": "已复制全部格式",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "已复制所选内容的全部格式",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
     },
     {
       "key": "已覆盖恢复。当前内容的安全副本：{0}",
@@ -13368,6 +13529,13 @@
       "occurrences": 1
     },
     {
+      "key": "正在录制快捷键，按 Esc 取消",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "正在启动",
       "files": [
         "src/index.html"
@@ -14040,6 +14208,13 @@
       "occurrences": 1
     },
     {
+      "key": "主文档 + 全部资料文档，一起保存为 .mocoword 资料集",
+      "files": [
+        "src/renderer.js"
+      ],
+      "occurrences": 1
+    },
+    {
       "key": "专注模式",
       "files": [
         "main.js",
@@ -14144,6 +14319,13 @@
       "key": "资料缓存位置",
       "files": [
         "src/index.html"
+      ],
+      "occurrences": 1
+    },
+    {
+      "key": "资料集已保存：{0}",
+      "files": [
+        "src/renderer.js"
       ],
       "occurrences": 1
     },
@@ -14738,6 +14920,16 @@
       "occurrences": 1
     },
     {
+      "key": "MoCoWord",
+      "files": [
+        "main.js",
+        "src/index.html",
+        "src/renderer.js",
+        "src/splash.html"
+      ],
+      "occurrences": 7
+    },
+    {
       "key": "nav.xhtml 缺少 epub:type=\"toc\"",
       "files": [
         "main/ebook.js"
@@ -14884,119 +15076,6 @@
       "key": "ZIP 中央目录损坏",
       "files": [
         "main/ebook.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "复制全部格式",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "当前环境不支持复制全部格式",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "复制失败：{0}",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "没有可复制的内容",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "已复制全部格式",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "已复制所选内容的全部格式",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "近义词快捷键",
-      "files": [
-        "src/index.html"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "点击后按下新的快捷键",
-      "files": [
-        "src/index.html",
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "点击左侧按钮后按下 2 键或 3 键组合（需包含 Ctrl、Alt 或 Shift，例如 Ctrl+Q、Alt+Shift+Q）。按 Esc 取消；保存后立即生效。",
-      "files": [
-        "src/index.html"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "正在录制快捷键，按 Esc 取消",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "请按快捷键…",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "请按下 2 键或 3 键组合，按 Esc 取消",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "近义词快捷键已恢复为 {0}",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "近义词快捷键已设为 {0}",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "快捷键需使用 Ctrl、Alt 或 Shift，不支持 Win / Command 键",
-      "files": [
-        "src/renderer.js"
-      ],
-      "occurrences": 1
-    },
-    {
-      "key": "请输入 2 键或 3 键组合，并且至少包含 Ctrl、Alt 或 Shift",
-      "files": [
-        "src/renderer.js"
       ],
       "occurrences": 1
     }

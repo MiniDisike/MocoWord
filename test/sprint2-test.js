@@ -729,6 +729,60 @@ async function testWatchAndConflicts() {
   await fsp.rm(base, { recursive: true, force: true });
 }
 
+async function testBundleCollection() {
+  console.log('--- collection bundle export/import ---');
+  const base = tmpDir('bundle-collection');
+  await fsp.mkdir(base, { recursive: true });
+  const ws = await createProject({ mode: 'normal', parentPath: base, name: '资料集导出' });
+  const mainDoc = ws.orderedChapters()[0];
+  const img = await ws.importImageBuffer({
+    docId: mainDoc.id,
+    name: '主图.png',
+    data: pngBuffer(48, 32, [20, 40, 60]),
+  });
+  await ws.writeDoc({
+    docId: mainDoc.id,
+    content: `# 第一章 灯下\n\n主文档正文。\n\n![主图](/${img.asset.path})\n`,
+  });
+  const research = (
+    await ws.createDoc({
+      parent: '资料',
+      name: '设定.md',
+      type: 'research',
+      content: '# 设定\n\n世界观设定正文。\n',
+    })
+  ).doc;
+  const out = path.join(base, '资料集.mocoword');
+  const exported = await ws.exportCollectionBundle(mainDoc.id, out);
+  assert(exported.docs >= 2, 'collection bundle includes main and research docs');
+  assert.strictEqual(exported.documentCount, exported.docs);
+  const parsed = await bundle.readDocumentBundle(out);
+  assert.strictEqual(parsed.documents.length, exported.docs, 'collection metadata has all documents');
+  assert(parsed.documents[0].content.includes('主文档正文。'));
+  const parsedResearch = parsed.documents.find((item) => item.content.includes('世界观设定正文。'));
+  assert(parsedResearch, 'collection includes added research document');
+  assert.strictEqual(parsedResearch.doc.type, 'research');
+  assert.strictEqual(parsed.assets.length >= 1, true, 'collection carries main document assets');
+
+  const target = await createProject({ mode: 'normal', parentPath: base, name: '资料集导入' });
+  const imported = await target.importDocumentBundle(out, { merge: false });
+  assert.strictEqual(imported.collection, true, 'collection import detected');
+  assert.strictEqual(imported.docs.length, exported.docs, 'all collection documents imported');
+  const importedMain = target.manifest.docs[imported.docs[0].id];
+  const importedResearch = imported.docs
+    .map((doc) => target.manifest.docs[doc.id])
+    .find((doc) => doc && doc.title.includes('设定') && doc.path.includes('资料'));
+  assert(importedMain && importedMain.type === 'chapter', 'main doc imported as chapter');
+  assert(importedResearch && importedResearch.type === 'research', 'research doc imported as research');
+  assert(target.manifest.researchDocs.includes(importedResearch.id), 'research doc registered');
+  const importedMainContent = (await target.readDoc(importedMain.id)).content;
+  assert(importedMainContent.includes('主文档正文。'), 'main doc content imported');
+  assert(importedMainContent.includes(`/assets/${importedMain.id}/`), 'main doc image path remapped');
+  const importedResearchContent = (await target.readDoc(importedResearch.id)).content;
+  assert(importedResearchContent.includes('世界观设定正文。'), 'research content imported');
+  await fsp.rm(base, { recursive: true, force: true });
+}
+
 async function testBundleMerge() {
   console.log('--- bundle import merge ---');
   const base = tmpDir('bundle-merge');
@@ -779,6 +833,7 @@ async function testBundleMerge() {
   await testTrashAssetsAndVault();
   await testBackupGenerations();
   await testWatchAndConflicts();
+  await testBundleCollection();
   await testBundleMerge();
   console.log('SPRINT 2 BACKEND TESTS PASSED');
 })().catch((err) => {

@@ -29,6 +29,7 @@ const imageRefs = require('../shared/image-refs');
 const imageAssets = require('./assets');
 const backupService = require('./backup');
 const bundle = require('./bundle');
+const metaStorage = require('./meta-storage');
 const importer = require('./importer');
 const recovery = require('./recovery');
 const { getKeyBroker } = require('./key-broker');
@@ -821,7 +822,18 @@ class BaseWorkspace {
       let needsRescan = false;
       for (const rel of changedPaths) {
         if (needsRescan) break;
-        if (this.findDocByPath(rel) || isAssetRelPath(rel)) continue;
+        const knownDoc = this.findDocByPath(rel);
+        if (knownDoc) {
+          // 已登记文档从原路径消失时补扫一次：如果是外部改名/移动，可按内容指纹
+          // 把新路径接回原 docId；确实被删除时再由界面弹出外部删除提示。
+          try {
+            if (!fs.existsSync(safeJoin(this.root, rel))) needsRescan = true;
+          } catch (_) {
+            needsRescan = true;
+          }
+          continue;
+        }
+        if (isAssetRelPath(rel)) continue;
         try {
           const stat = await fsp.stat(safeJoin(this.root, rel));
           if (stat.isFile() && isTextFile(rel)) needsRescan = true;
@@ -1916,9 +1928,38 @@ class BaseWorkspace {
     baseHash = null,
     force = false,
     styles = null,
+    recreatePath = '',
+    recreateTitle = '',
+    recreateType = 'chapter',
   }) {
     this.ensureWritable();
-    const doc = this.manifest.docs[docId];
+    let doc = this.manifest.docs[docId];
+    if (!doc && recreatePath) {
+      const rel = normalizeRel(recreatePath);
+      if (!rel || !rel.split('/').length) throw new Error('文档不存在');
+      const type = ['chapter', 'research', 'note'].includes(recreateType) ? recreateType : 'chapter';
+      doc = {
+        id: docId,
+        path: rel,
+        title: String(recreateTitle || '').trim() || deriveTitle(content || '', posixBasename(rel)),
+        type,
+        volumeId: null,
+        order: Object.keys(this.manifest.docs).length + 1,
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+        wordCount: 0,
+        indexed: true,
+        lastAutoVersionAt: 0,
+      };
+      if (type === 'chapter') doc.volumeId = this.ensureVolumeForPath(rel).id;
+      this.manifest.docs[docId] = doc;
+      if (type === 'research' && !this.manifest.researchDocs.includes(docId)) {
+        this.manifest.researchDocs.push(docId);
+        if (!this.manifest.defaultResearchDocId) this.manifest.defaultResearchDocId = docId;
+      }
+      this.addFoldersForPath(rel);
+      this.reorderStructure();
+    }
     if (!doc) throw new Error('文档不存在');
     if (typeof content !== 'string') throw new Error('内容格式错误');
     if (this.type === 'normal') {
@@ -4786,9 +4827,7 @@ class BaseWorkspace {
     };
   }
 
-  async exportDocumentBundle(docId, outPath, options = {}) {
-    const doc = this.manifest.docs[docId];
-    if (!doc) throw new Error('文档不存在');
+  async buildDocumentBundlePayload(doc) {
     const data = await this.readDocFile(doc);
     const split = sidecar.splitContent(data.content);
     const old = await this.readSidecarPayload(doc);
@@ -4814,24 +4853,120 @@ class BaseWorkspace {
         
       }
     }
-    const mainFile = posixBasename(doc.path) || `${doc.title || 'document'}.md`;
-    const result = await bundle.createDocumentBundle({
-      outPath,
-      mainFile,
-      mainContent: split.clean,
+    return {
+      file: posixBasename(doc.path) || `${doc.title || 'document'}.md`,
+      path: doc.path,
+      content: split.clean,
       sidecar: payload.markers.length ? payload : null,
       assets,
+      doc: { title: doc.title, type: doc.type, path: doc.path },
+    };
+  }
+
+  async exportDocumentBundle(docId, outPath, options = {}) {
+    const doc = this.manifest.docs[docId];
+    if (!doc) throw new Error('文档不存在');
+    const item = await this.buildDocumentBundlePayload(doc);
+    const result = await bundle.createDocumentBundle({
+      outPath,
+      mainFile: item.file,
+      mainContent: item.content,
+      sidecar: item.sidecar,
+      assets: item.assets,
       meta: {
-        doc: { title: doc.title, type: doc.type, path: doc.path },
+        doc: item.doc,
         source: { app: 'MoCoWord', workspace: this.type },
       },
     });
     return { ...result, doc: this.publicDoc(doc) };
   }
 
-  async importDocumentBundle(filePath, { parent = '', type = null, merge = false, mergeSuffix = '' } = {}) {
+  async exportCollectionBundle(docId, outPath, options = {}) {
+    const mainDoc = this.manifest.docs[docId];
+    if (!mainDoc) throw new Error('文档不存在');
+    const mainItem = await this.buildDocumentBundlePayload(mainDoc);
+    const researchDocs = this.manifest.researchDocs
+      .map((id) => this.manifest.docs[id])
+      .filter((doc) => doc && doc.id !== mainDoc.id)
+      .sort((a, b) => naturalCompare(a.path || '', b.path || ''));
+    const extraDocuments = [];
+    for (const doc of researchDocs) {
+      const item = await this.buildDocumentBundlePayload(doc);
+      let file = normalizeRel(doc.path) || `资料/${item.file}`;
+      if (!file || file.startsWith('/') || file.split('/').includes('..')) file = `资料/${item.file}`;
+      extraDocuments.push({
+        file,
+        content: item.content,
+        sidecar: item.sidecar,
+        assets: item.assets,
+        doc: item.doc,
+      });
+    }
+    const result = await bundle.createDocumentBundle({
+      outPath,
+      mainFile: mainItem.file,
+      mainContent: mainItem.content,
+      sidecar: mainItem.sidecar,
+      assets: mainItem.assets,
+      extraDocuments,
+      meta: {
+        doc: mainItem.doc,
+        collection: {
+          title: this.manifest.title || mainDoc.title || '资料集',
+          documentCount: extraDocuments.length + 1,
+        },
+        source: { app: 'MoCoWord', workspace: this.type },
+      },
+    });
+    return { ...result, doc: this.publicDoc(mainDoc), documentCount: extraDocuments.length + 1 };
+  }
+
+  async importDocumentBundle(filePath, options = {}) {
     this.ensureWritable();
     const parsed = await bundle.readDocumentBundle(filePath);
+    if (Array.isArray(parsed.documents) && parsed.documents.length > 1) {
+      const results = [];
+      for (const item of parsed.documents) {
+        const docMeta = item.doc || {};
+        const sub = {
+          mainFile: posixBasename(item.file) || parsed.mainFile,
+          mainContent: item.content || '',
+          sidecar: item.sidecar || null,
+          assets: item.assets || [],
+          metadata: {
+            ...parsed.metadata,
+            doc: { ...(parsed.metadata?.doc || {}), ...docMeta },
+          },
+        };
+        const opts = { ...options };
+        if (item.isMain !== true && docMeta.type === 'research') {
+          opts.parent = '资料';
+          opts.type = 'research';
+        }
+        results.push(await this._importParsedDocumentBundle(sub, opts));
+      }
+      const warnings = [];
+      for (const result of results) {
+        for (const warning of result.warnings || []) {
+          const found = warnings.find((entry) => entry.code === warning.code);
+          if (found) found.count += Number(warning.count) || 0;
+          else warnings.push({ ...warning });
+        }
+      }
+      return {
+        doc: results[0]?.doc || null,
+        docs: results.map((result) => result.doc),
+        state: this.getPublicState(),
+        warnings,
+        assets: results.reduce((sum, result) => sum + (Number(result.assets) || 0), 0),
+        merged: results.every((result) => result.merged === true),
+        collection: true,
+      };
+    }
+    return this._importParsedDocumentBundle(parsed, options);
+  }
+
+  async _importParsedDocumentBundle(parsed, { parent = '', type = null, merge = false, mergeSuffix = '' } = {}) {
     const declaredType = parsed.metadata?.doc?.type;
     const docType = type || (declaredType === 'research' ? 'research' : declaredType === 'note' ? 'note' : 'chapter');
     const name = sanitizeEntryName(parsed.mainFile || '导入文档.md', { isFile: true }) || '导入文档.md';
@@ -5087,6 +5222,7 @@ class NormalWorkspace extends BaseWorkspace {
     }
     await fsp.mkdir(this.metaDir, { recursive: true });
     await ensureMetaReadme(this.metaDir, this.externalMeta ? 'external' : 'workspace');
+    if (this.externalMeta) this.manifest.sourceRoot = this.root;
     const text = JSON.stringify(this.manifest, null, 2);
     const manifestFile = path.join(this.metaDir, 'project.json');
     const manifestRel = path.relative(this.root, manifestFile);
@@ -5101,6 +5237,177 @@ class NormalWorkspace extends BaseWorkspace {
       await atomicWriteFile(manifestFile, text);
     }
     this._dirtyManifest = false;
+  }
+
+  // 文件被外部移动到另一个文件夹后，资料目录会随文件夹变化。这里扫描同级的
+  // 外部资料缓存目录以及最近工作区的 .inkwell，按内容指纹把原文档（旁车、版本、
+  // 图片资产、资料库引用）一起接过来。
+  async findMovedDocumentSource(hash) {
+    if (!this.externalMeta || !hash) return null;
+    const metaRoot = path.dirname(this.metaDir);
+    const rootByMetaName = new Map();
+    const recentRoots = [];
+    try {
+      const settings = await this.settingsStore?.load();
+      for (const recent of settings?.recents || []) {
+        if (!recent || !recent.path || (recent.type && recent.type !== 'normal')) continue;
+        if (!recentRoots.includes(recent.path)) recentRoots.push(recent.path);
+        const dir = metaStorage.metaDirForFolder(recent.path, metaRoot);
+        rootByMetaName.set(path.basename(dir), recent.path);
+      }
+    } catch (_) {
+      
+    }
+    const selfRoot = path.resolve(this.root).toLowerCase();
+    const seenMetaDirs = new Set([path.resolve(this.metaDir)]);
+    const candidates = [];
+    const inspectMetaDir = async (metaDir, oldRootFallback = '') => {
+      const resolved = path.resolve(metaDir);
+      if (seenMetaDirs.has(resolved)) return;
+      seenMetaDirs.add(resolved);
+      let manifest = null;
+      try {
+        manifest = JSON.parse(await fsp.readFile(path.join(resolved, 'project.json'), 'utf8'));
+      } catch (_) {
+        return;
+      }
+      const oldRoot = String(manifest?.sourceRoot || oldRootFallback || '');
+      if (!oldRoot || path.resolve(oldRoot).toLowerCase() === selfRoot) return;
+      for (const item of Object.values(manifest?.docs && typeof manifest.docs === 'object' ? manifest.docs : {})) {
+        if (!item || item.contentHash !== hash) continue;
+        candidates.push({
+          manifest,
+          oldRoot,
+          doc: item,
+          metaDir: resolved,
+          updatedAt: String(manifest.updatedAt || item.updatedAt || ''),
+        });
+      }
+    };
+    let entries = [];
+    try {
+      entries = await fsp.readdir(metaRoot, { withFileTypes: true });
+    } catch (_) {
+      entries = [];
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      await inspectMetaDir(path.join(metaRoot, entry.name), rootByMetaName.get(entry.name) || '');
+    }
+    for (const recentRoot of recentRoots) {
+      await inspectMetaDir(path.join(recentRoot, '.inkwell'), recentRoot);
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    for (const candidate of candidates) {
+      try {
+        const oldAbs = safeJoin(candidate.oldRoot, candidate.doc.path);
+        if (fs.existsSync(oldAbs)) continue;
+      } catch (_) {
+        // 旧路径不可解析时不再作为已移动候选。
+        continue;
+      }
+      return candidate;
+    }
+    return null;
+  }
+
+  async adoptMovedDocument(source, rel, hash) {
+    const oldDoc = source?.doc;
+    if (!oldDoc?.id || this.manifest.docs[oldDoc.id]) return false;
+    const type = ['chapter', 'research', 'note'].includes(oldDoc.type) ? oldDoc.type : 'chapter';
+    const doc = {
+      ...oldDoc,
+      id: oldDoc.id,
+      path: rel,
+      type,
+      volumeId: null,
+      updatedAt: nowIso(),
+      indexed: false,
+      contentHash: hash,
+    };
+    const oldStem = posixBasename(oldDoc.path || '').replace(/\.[^.]+$/, '');
+    if (!doc.title || doc.title === oldStem) doc.title = deriveTitle('', posixBasename(rel));
+    if (type === 'chapter') doc.volumeId = this.ensureVolumeForPath(rel).id;
+
+    try {
+      const sidecarRaw = await fsp.readFile(
+        path.join(source.metaDir, 'sidecar', `${oldDoc.id}.json`),
+        'utf8'
+      );
+      await fsp.mkdir(this.sidecarDir(), { recursive: true });
+      await atomicWriteFile(path.join(this.sidecarDir(), `${oldDoc.id}.json`), sidecarRaw);
+    } catch (_) {
+      
+    }
+
+    const oldVersions = Array.isArray(source.manifest.versions?.[oldDoc.id])
+      ? source.manifest.versions[oldDoc.id]
+      : [];
+    if (oldVersions.length) {
+      try {
+        await fsp.cp(
+          path.join(source.metaDir, 'versions', oldDoc.id),
+          path.join(this.metaDir, 'versions', oldDoc.id),
+          { recursive: true, force: true }
+        );
+        this.manifest.versions[oldDoc.id] = oldVersions;
+      } catch (_) {
+        
+      }
+    }
+
+    for (const asset of Array.isArray(source.manifest.assets) ? source.manifest.assets : []) {
+      if (!asset || asset.docId !== oldDoc.id || !asset.path || asset.path.split('/').includes('..')) continue;
+      try {
+        const data = await fsp.readFile(safeJoin(source.oldRoot, asset.path));
+        const target = safeJoin(this.root, asset.path);
+        await fsp.mkdir(path.dirname(target), { recursive: true });
+        await atomicWriteFile(target, data);
+        if (!this.manifest.assets.some((entry) => entry.id === asset.id)) {
+          this.manifest.assets.push({ ...asset });
+        }
+      } catch (_) {
+        
+      }
+    }
+
+    const oldLibrary = source.manifest.library || { entities: [], mentions: [] };
+    const mentions = (oldLibrary.mentions || []).filter(
+      (mention) =>
+        mention &&
+        (mention.docId === oldDoc.id ||
+          mention.source?.docId === oldDoc.id ||
+          mention.researchDocId === oldDoc.id)
+    );
+    const entityIds = new Set(mentions.map((mention) => mention.entityId).filter(Boolean));
+    for (const entity of oldLibrary.entities || []) {
+      if (!entity || (!entityIds.has(entity.id) && entity.scopeOwnerId !== oldDoc.id)) continue;
+      if (!this.manifest.library.entities.some((entry) => entry.id === entity.id)) {
+        this.manifest.library.entities.push({ ...entity });
+      }
+    }
+    for (const mention of mentions) {
+      if (!this.manifest.library.mentions.some((entry) => entry.id === mention.id)) {
+        this.manifest.library.mentions.push({ ...mention });
+      }
+    }
+
+    if (type === 'research') {
+      if (!this.manifest.researchDocs.includes(doc.id)) this.manifest.researchDocs.push(doc.id);
+      if (!this.manifest.defaultResearchDocId) this.manifest.defaultResearchDocId = doc.id;
+    }
+    if (type === 'note') {
+      const oldNote = (source.manifest.notes || []).find((note) => note && note.docId === oldDoc.id);
+      if (oldNote && !this.manifest.notes.some((note) => note.id === oldNote.id)) {
+        this.manifest.notes.push({ ...oldNote });
+      }
+    }
+    this.manifest.docs[doc.id] = doc;
+    this.addFoldersForPath(rel);
+    this.reorderStructure();
+    this.touchManifest();
+    return true;
   }
 
   async open({ readOnly = false, quickFile = null } = {}) {
@@ -5137,39 +5444,53 @@ class NormalWorkspace extends BaseWorkspace {
           }
         }
         if (visiblePath && quickTypeAllowed) {
-          const existing = this.findDocByPath(rel);
+          let existing = this.findDocByPath(rel);
           if (!existing) {
-            let type = 'chapter';
-            if (rel.startsWith('资料/')) type = 'research';
-            else if (rel.startsWith('便签/')) type = 'note';
-            let updatedAt = nowIso();
-            try {
-              const stat = await fsp.stat(abs);
-              updatedAt = stat.mtime.toISOString();
-            } catch (_) {
-              // 文件可能在读取 stat 前被移走，保留默认时间即可。
+            let adopted = false;
+            if (this.externalMeta) {
+              try {
+                const buffer = await fsp.readFile(abs);
+                const hash = crypto.createHash('sha256').update(buffer).digest('hex');
+                const source = await this.findMovedDocumentSource(hash);
+                if (source) adopted = await this.adoptMovedDocument(source, rel, hash);
+              } catch (_) {
+                adopted = false;
+              }
             }
-            const doc = {
-              id: uid('doc'),
-              path: rel,
-              title: deriveTitle('', posixBasename(rel)),
-              type,
-              volumeId: null,
-              order: Object.keys(this.manifest.docs).length + 1,
-              createdAt: nowIso(),
-              updatedAt,
-              wordCount: 0,
-              indexed: false,
-              lastAutoVersionAt: 0,
-            };
-            if (type === 'chapter') {
-              const volume = this.ensureVolumeForPath(rel);
-              doc.volumeId = volume.id;
-            }
-            this.manifest.docs[doc.id] = doc;
-            if (type === 'research' && !this.manifest.researchDocs.includes(doc.id)) {
-              this.manifest.researchDocs.push(doc.id);
-              if (!this.manifest.defaultResearchDocId) this.manifest.defaultResearchDocId = doc.id;
+            existing = this.findDocByPath(rel);
+            if (!existing && !adopted) {
+              let type = 'chapter';
+              if (rel.startsWith('资料/')) type = 'research';
+              else if (rel.startsWith('便签/')) type = 'note';
+              let updatedAt = nowIso();
+              try {
+                const stat = await fsp.stat(abs);
+                updatedAt = stat.mtime.toISOString();
+              } catch (_) {
+                // 文件可能在读取 stat 前被移走，保留默认时间即可。
+              }
+              const doc = {
+                id: uid('doc'),
+                path: rel,
+                title: deriveTitle('', posixBasename(rel)),
+                type,
+                volumeId: null,
+                order: Object.keys(this.manifest.docs).length + 1,
+                createdAt: nowIso(),
+                updatedAt,
+                wordCount: 0,
+                indexed: false,
+                lastAutoVersionAt: 0,
+              };
+              if (type === 'chapter') {
+                const volume = this.ensureVolumeForPath(rel);
+                doc.volumeId = volume.id;
+              }
+              this.manifest.docs[doc.id] = doc;
+              if (type === 'research' && !this.manifest.researchDocs.includes(doc.id)) {
+                this.manifest.researchDocs.push(doc.id);
+                if (!this.manifest.defaultResearchDocId) this.manifest.defaultResearchDocId = doc.id;
+              }
             }
           }
           this.quickRel = rel;
@@ -5227,9 +5548,62 @@ class NormalWorkspace extends BaseWorkspace {
     const skippedAnnotationFiles = await this.mergePairedAnnotationFiles(files);
     const effectiveFiles = skippedAnnotationFiles.size ? files.filter((rel) => !skippedAnnotationFiles.has(rel)) : files;
     const byPath = new Map(this.allDocs().map((doc) => [doc.path, doc]));
+    const fileSet = new Set(effectiveFiles);
+    const adoptedByPath = new Map();
+    const adoptedDocIds = new Set();
+    const movedPathMap = new Map();
+    // 外部改名/移动时先按内容指纹把新路径接回原 docId，保证旁车批注、版本、
+    // 图片资产与资料库引用不中断。
+    const missingHashedDocs = this.allDocs().filter(
+      (doc) => !fileSet.has(doc.path) && typeof doc.contentHash === 'string' && doc.contentHash.length >= 32
+    );
+    const newFilePaths = effectiveFiles.filter((rel) => !byPath.has(rel));
+    if (missingHashedDocs.length && newFilePaths.length) {
+      const hashToDocs = new Map();
+      for (const doc of missingHashedDocs) {
+        const list = hashToDocs.get(doc.contentHash) || [];
+        list.push(doc);
+        hashToDocs.set(doc.contentHash, list);
+      }
+      const fileHashes = new Map();
+      let hashCursor = 0;
+      const hashWorkers = Array.from({ length: Math.min(16, newFilePaths.length) }, async () => {
+        while (hashCursor < newFilePaths.length) {
+          const rel = newFilePaths[hashCursor];
+          hashCursor += 1;
+          try {
+            const buffer = await fsp.readFile(safeJoin(this.root, rel));
+            fileHashes.set(rel, crypto.createHash('sha256').update(buffer).digest('hex'));
+          } catch (_) {
+            // 扫描期间被移走的文件留待下一轮扫描。
+          }
+        }
+      });
+      await Promise.all(hashWorkers);
+      const usedOldIds = new Set();
+      for (const rel of newFilePaths) {
+        const hash = fileHashes.get(rel);
+        if (!hash) continue;
+        const candidates = (hashToDocs.get(hash) || []).filter((doc) => !usedOldIds.has(doc.id));
+        if (!candidates.length) continue;
+        const newBase = posixBasename(rel).toLowerCase();
+        const chosen =
+          candidates.find((doc) => posixBasename(doc.path).toLowerCase() === newBase) || candidates[0];
+        usedOldIds.add(chosen.id);
+        const oldPath = chosen.path;
+        const oldStem = posixBasename(oldPath).replace(/\.[^.]+$/, '');
+        const newStem = posixBasename(rel).replace(/\.[^.]+$/, '');
+        if (!chosen.title || chosen.title === oldStem) chosen.title = newStem;
+        chosen.path = rel;
+        chosen.contentHash = hash;
+        adoptedByPath.set(rel, chosen);
+        adoptedDocIds.add(chosen.id);
+        movedPathMap.set(oldPath, rel);
+      }
+    }
     const nextDocs = {};
     for (const filePath of effectiveFiles) {
-      let existing = byPath.get(filePath);
+      let existing = byPath.get(filePath) || adoptedByPath.get(filePath);
       if (!existing) {
         // 快速打开期间创建的新文档可能尚未进入本轮的 byPath 快照。
         existing = this.allDocs().find((doc) => doc.path === filePath);
@@ -5265,7 +5639,9 @@ class NormalWorkspace extends BaseWorkspace {
       nextDocs[doc.id] = doc;
     }
     const newDocPaths = new Set(
-      Object.values(nextDocs).filter((doc) => !byPath.has(doc.path)).map((doc) => doc.path)
+      Object.values(nextDocs)
+        .filter((doc) => !byPath.has(doc.path) && !adoptedDocIds.has(doc.id))
+        .map((doc) => doc.path)
     );
     if (newDocPaths.length) {
       const newDocsList = Object.values(nextDocs).filter((doc) => newDocPaths.has(doc.path));
@@ -5297,6 +5673,15 @@ class NormalWorkspace extends BaseWorkspace {
       scannedPaths.add(currentDoc.path);
     }
     this.manifest.docs = nextDocs;
+    if (movedPathMap.size && this.manifest.annotationMerges) {
+      const nextMerges = { ...this.manifest.annotationMerges };
+      for (const [rel, entry] of Object.entries(nextMerges)) {
+        if (entry && movedPathMap.has(entry.bodyRel)) {
+          nextMerges[rel] = { ...entry, bodyRel: movedPathMap.get(entry.bodyRel) };
+        }
+      }
+      this.manifest.annotationMerges = nextMerges;
+    }
     this.manifest.folders = [...new Set(folders)].sort(naturalCompare);
     const researchIds = Object.values(nextDocs)
       .filter((doc) => doc.type === 'research')
@@ -5514,12 +5899,14 @@ class NormalWorkspace extends BaseWorkspace {
     const buf = await fsp.readFile(abs);
     const decoded = decodeBuffer(buf);
     if (decoded.binary) throw new Error('这看起来是二进制文件，不能作为文本打开');
+    const rawHash = crypto.createHash('sha256').update(buf).digest('hex');
+    if (doc) doc.contentHash = rawHash;
     return {
       content: decoded.text,
       encoding: decoded.encoding,
       eol: decoded.eol,
       bom: decoded.bom,
-      rawHash: crypto.createHash('sha256').update(buf).digest('hex'),
+      rawHash,
     };
   }
 
@@ -5530,6 +5917,7 @@ class NormalWorkspace extends BaseWorkspace {
     const buffer = encodeText(content, { encoding, eol, bom });
     const hash = crypto.createHash('sha256').update(buffer).digest('hex');
     await this.writeSelfTracked(doc.path, hash, () => atomicWriteFile(abs, buffer), hashText(content));
+    if (doc) doc.contentHash = hash;
   }
 
   async createFolderPhysical(folder) {

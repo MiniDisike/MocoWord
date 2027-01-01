@@ -1298,6 +1298,30 @@ wrap('workspace:open-dialog', async () => {
   return manager.open(result.filePaths[0]);
 });
 
+wrap('files:pick-dialog', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    title: tr('打开文件'),
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Markdown / TXT', extensions: ['md', 'markdown', 'txt', 'docx'] }],
+  });
+  if (result.canceled || !result.filePaths.length) return { canceled: true, paths: [], root: '', sameWorkspace: true };
+  const dir = path.dirname(result.filePaths[0]);
+  const current = manager?.current;
+  return {
+    canceled: false,
+    paths: result.filePaths,
+    root: dir,
+    sameWorkspace: Boolean(current && path.resolve(current.root) === path.resolve(dir)),
+  };
+});
+wrap('files:open-paths', async (payload = {}) => {
+  const paths = Array.isArray(payload.paths)
+    ? payload.paths.filter((item) => typeof item === 'string' && item)
+    : [];
+  if (!paths.length) return { ok: false, count: 0 };
+  await openFilesFromPaths(paths);
+  return { ok: true, count: paths.length };
+});
 wrap('workspace:open-path', async (workspacePath) => manager.open(workspacePath));
 wrap('workspace:open-default', async () => {
   if (manager.current) return manager.getState();
@@ -1816,7 +1840,15 @@ wrap('doc:external', async (docId) => manager.getExternalDoc(docId));
 wrap('doc:adopt-external', async (docId) => manager.adoptExternalDoc(docId));
 wrap('doc:save-copy', async (payload = {}) => {
   const current = manager.require();
-  const source = current.manifest.docs[payload.docId];
+  const source =
+    current.manifest.docs[payload.docId] ||
+    (payload.path
+      ? {
+          path: String(payload.path),
+          title: String(payload.title || ''),
+          type: ['research', 'note'].includes(payload.type) ? payload.type : 'chapter',
+        }
+      : null);
   if (!source) throw new Error('文档不存在');
   const parent = path.posix.dirname(source.path);
   const baseName = path.posix.basename(source.path).replace(/\.(md|markdown|txt)$/i, '');
@@ -1845,6 +1877,21 @@ wrap('bundle:export-doc', async (docId) => {
   });
   if (result.canceled || !result.filePath) return { canceled: true };
   return current.exportDocumentBundle(docId, result.filePath);
+});
+wrap('bundle:export-collection', async (docId) => {
+  const current = manager.require();
+  const doc = current.manifest.docs[docId];
+  if (!doc) throw new Error('文档不存在');
+  const safeTitle = String(current.manifest.title || doc.title || '资料集')
+    .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '_')
+    .trim() || '资料集';
+  const result = await dialog.showSaveDialog(win, {
+    title: tr('保存资料集'),
+    defaultPath: `${safeTitle}.mocoword`,
+    filters: [{ name: 'MoCoWord', extensions: ['mocoword'] }],
+  });
+  if (result.canceled || !result.filePath) return { canceled: true };
+  return current.exportCollectionBundle(docId, result.filePath);
 });
 
 wrap('bundle:import', async (payload = {}) => {

@@ -582,19 +582,56 @@ const READ_STYLES = "window.activeTab() ? window.activeTab().styles : []";
       10000,
       '菜单新建文档一键创建'
     );
-    await app.click('#btn-new-chapter');
+    // 文件列表空白处右键：新建 txt / md / 文件夹 / 分卷与打开文件。
+    await app.evaluate(`(() => {
+      const target = document.querySelector('#file-tree') || document.querySelector('#tree-empty');
+      const rect = target.getBoundingClientRect();
+      target.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + 12,
+        clientY: rect.top + 12,
+      }));
+      return true;
+    })()`);
+    await app.waitFor("!document.querySelector('#context-menu').hidden", 3000, '文件列表右键菜单');
+    const treeMenu = await app.evaluate(`[...document.querySelectorAll('#context-menu .ctx-item')].map((el) => el.textContent.trim())`);
+    for (const label of ['新建 txt', '新建 md', '新建文件夹', '新建分卷', '打开文件']) {
+      assert(treeMenu.some((item) => item === label), `文件列表右键菜单缺少「${label}」：${treeMenu.join(' / ')}`);
+    }
+    await app.clickText('#context-menu .ctx-item', '新建 txt');
     await app.waitFor(
-      `state.tabs.filter((tab) => /\\.txt$/.test(tab.meta.path || '')).length >= 4`,
+      `state.tabs.filter((tab) => /\\.txt$/.test(tab.meta.path || '')).length >= 4 && !!window.activeTab()`,
       10000,
-      '侧栏新建章节入口也一键创建 txt'
+      '文件列表右键新建 txt 自动打开'
     );
+    assert.match(await app.evaluate('window.activeTab().meta.path'), /无标题[^/]*\.txt$/, '右键新建 txt 自动命名并打开');
     assert.strictEqual(
       await app.evaluate(`!document.querySelector('input[placeholder="例如：第三章 雪夜"]')`),
       true,
-      '新建章节入口不应弹出命名弹窗'
+      '右键新建 txt 不应弹出命名弹窗'
     );
     const defaultFiles = fs.readdirSync(defaultRoot).filter((name) => /\.txt$/.test(name));
     assert(defaultFiles.length >= 4, `默认目录应有多个新建 txt：${JSON.stringify(defaultFiles)}`);
+
+    await app.evaluate(`(() => {
+      const target = document.querySelector('#file-tree');
+      const rect = target.getBoundingClientRect();
+      target.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + 12,
+        clientY: rect.top + 12,
+      }));
+      return true;
+    })()`);
+    await app.waitFor("!document.querySelector('#context-menu').hidden", 3000, '文件列表右键菜单再次打开');
+    await app.clickText('#context-menu .ctx-item', '新建 md');
+    await app.waitFor(
+      `!!window.activeTab() && /\\.md$/.test(window.activeTab().meta.path || '') && window.activeTab().content.includes('#')`,
+      10000,
+      '右键新建 md 自动打开'
+    );
 
     console.log('--- 灵感便签：新建为空正文 + placeholder，兼容旧“正文草稿……” ---');
     const freshNote = await app.evaluate(`(async () => {
@@ -638,6 +675,23 @@ const READ_STYLES = "window.activeTab() ? window.activeTab().styles : []";
     assert(!legacyNote.saved.includes('正文草稿'), `保存后应清掉旧占位：${JSON.stringify(legacyNote.saved)}`);
     assert(legacyNote.saved.includes('真正的想法'), '真实输入正常保存');
     assert.strictEqual(legacyNote.status, '已保存', '保存状态正常');
+
+    console.log('--- 工作区菜单：打开文件 / 另存为资料集 ---');
+    await app.evaluate(`(() => { hideContextMenu(); document.querySelector('#workspace-chip').click(); return true; })()`);
+    await app.waitFor("!document.querySelector('#context-menu').hidden", 3000, '工作区菜单打开');
+    const workspaceMenu = await app.evaluate(`[...document.querySelectorAll('#context-menu .ctx-item')].map((el) => el.textContent.trim())`);
+    assert(workspaceMenu.some((item) => item === '打开文件'), `工作区菜单应包含打开文件：${workspaceMenu.join(' / ')}`);
+    assert(workspaceMenu.some((item) => item.startsWith('另存为')), `工作区菜单应包含另存为：${workspaceMenu.join(' / ')}`);
+    await app.clickText('#context-menu .ctx-item', '另存为');
+    await app.waitFor(
+      "document.querySelector('#modal-root .modal-title')?.textContent === '另存为'",
+      3000,
+      '另存为弹窗'
+    );
+    const saveAsText = await app.evaluate(`document.querySelector('#modal-root .modal-body')?.innerText || ''`);
+    assert(saveAsText.includes('保存当前文档') && saveAsText.includes('保存资料集'), `另存为应提供当前文档与资料集选项：${saveAsText}`);
+    await app.clickText('#modal-root .modal-foot button', '取消');
+    await app.waitFor("!document.querySelector('#modal-root .modal-backdrop')", 3000, '关闭另存为弹窗');
 
     assert.deepStrictEqual(app.errors, [], `渲染层异常：${app.errors.join('\n')}`);
     console.log('FORMAT UI TESTS PASSED');

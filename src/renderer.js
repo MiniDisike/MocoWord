@@ -4563,6 +4563,92 @@ async function exportActiveDocBundle() {
   toast(trFormat('资料包已导出：{0}', [result.path]), { type: 'success', duration: 5200 });
 }
 
+async function exportCollectionBundle() {
+  const doc = activeDoc();
+  if (!doc) {
+    toast('请先打开要导出的文档', { type: 'info' });
+    return;
+  }
+  if (state.workspace?.type === 'vault') {
+    const ok = await confirmModal({
+      title: '导出明文资料包？',
+      message: '资料包会保存为保险箱外的明文文件（主文档、旁车资料与图片）。请妥善保管。',
+      confirmText: '继续导出',
+    });
+    if (!ok) return;
+  }
+  await saveAllTabs();
+  const result = await bridge.exportCollectionBundle(doc.id);
+  if (!result || result.canceled) return;
+  if (result.error) {
+    toast(result.message || '导出资料包失败', { type: 'error' });
+    return;
+  }
+  toast(trFormat('资料集已保存：{0}', [result.path]), { type: 'success', duration: 5200 });
+}
+
+function openSaveAsModal() {
+  if (!state.workspace || state.workspace.fileOnly) {
+    toast('请先打开一个工作区', { type: 'info' });
+    return;
+  }
+  const active = activeDoc();
+  let api;
+  const option = (label, hint, onClick, disabled) => {
+    const button = h(
+      'button',
+      { class: 'save-as-option', type: 'button', disabled: disabled === true },
+      h('strong', null, label),
+      h('span', null, hint)
+    );
+    button.addEventListener('click', () => {
+      if (button.disabled) return;
+      api.close();
+      onClick();
+    });
+    return button;
+  };
+  const body = h(
+    'div',
+    { class: 'save-as-list' },
+    option(
+      tr('保存当前文档'),
+      tr('当前文档与批注、图片等资料，保存为 .mocoword 资料包'),
+      () => exportActiveDocBundle(),
+      !active
+    ),
+    option(
+      tr('保存资料集'),
+      tr('主文档 + 全部资料文档，一起保存为 .mocoword 资料集'),
+      () => exportCollectionBundle(),
+      !active || !state.workspace
+    )
+  );
+  api = openModal({
+    title: tr('另存为'),
+    body,
+    actions: [{ label: tr('取消'), onClick: () => api.close() }],
+  });
+}
+
+async function openFilesFromDialog() {
+  if (typeof bridge.pickFilesDialog !== 'function' || typeof bridge.openFilePaths !== 'function') {
+    toast('无法打开文件选择框', { type: 'error' });
+    return;
+  }
+  try {
+    const picked = await bridge.pickFilesDialog();
+    if (!picked || picked.canceled || !Array.isArray(picked.paths) || !picked.paths.length) return;
+    if (state.workspace && picked.sameWorkspace !== true) {
+      if (!(await prepareForNewWorkspace())) return;
+    }
+    const opened = await bridge.openFilePaths(picked.paths);
+    if (opened?.error) toast(opened.message || '打开文件失败', { type: 'error' });
+  } catch (err) {
+    toast(`打开文件失败：${err?.message || err}`, { type: 'error', duration: 4200 });
+  }
+}
+
 async function importDocBundle() {
   let merge = false;
   if (state.workspace) {
@@ -5464,12 +5550,16 @@ async function processExternalQueue() {
       const tab = state.tabs.find((entry) => entry.docId === item.docId);
       if (!tab) continue;
       let external = null;
-      try {
-        external = await bridge.externalDoc(item.docId);
-      } catch (_) {
-        continue;
+      if (item.info?.exists === false && !state.docs[item.docId]) {
+        external = { exists: false, doc: null, hash: null, content: null };
+      } else {
+        try {
+          external = await bridge.externalDoc(item.docId);
+        } catch (_) {
+          continue;
+        }
+        if (external?.error) continue;
       }
-      if (external?.error) continue;
       const unplacedWarning = (external?.sidecarWarnings || []).find(
         (warning) => warning.code === 'sidecar-unplaced'
       );
@@ -5521,6 +5611,7 @@ async function processExternalQueue() {
             })
           : true;
         if (ok) {
+          const recreated = !state.docs[tab.docId];
           const result = await bridge.writeDoc({
             docId: tab.docId,
             content: tab.content,
@@ -5530,6 +5621,9 @@ async function processExternalQueue() {
             bom: tab.bom === true,
             baseHash: external?.hash || tab.diskHash,
             force: true,
+            recreatePath: tab.meta?.path || state.docs[tab.docId]?.path || '',
+            recreateTitle: tab.title || '',
+            recreateType: state.docs[tab.docId]?.type || tab.meta?.type || 'chapter',
           });
           if (result.error) {
             toast(result.message || '保存失败', { type: 'error' });
@@ -5544,6 +5638,10 @@ async function processExternalQueue() {
             tab.meta = { ...(tab.meta || {}), ...(result.doc || {}) };
             state.docs[tab.docId] = { ...(state.docs[tab.docId] || {}), ...(result.doc || {}) };
           }
+          if (recreated) {
+            renderTree();
+            renderChapterList();
+          }
           renderTabs();
           updateStatus();
           toast('已保留当前内容并覆盖外部文件', { type: 'success' });
@@ -5551,7 +5649,13 @@ async function processExternalQueue() {
         continue;
       }
       if (action === 'copy') {
-        const copy = await bridge.saveDocCopy({ docId: tab.docId, content: tab.content });
+        const copy = await bridge.saveDocCopy({
+          docId: tab.docId,
+          content: tab.content,
+          path: tab.meta?.path || state.docs[tab.docId]?.path || '',
+          title: tab.title || tab.meta?.title || '',
+          type: state.docs[tab.docId]?.type || tab.meta?.type || 'chapter',
+        });
         if (copy.error) {
           toast(copy.message || '另存副本失败', { type: 'error' });
           continue;
@@ -5601,24 +5705,52 @@ async function processExternalQueue() {
 }
 
 let externalRescanTimer = null;
+const externalPendingDeletedIds = new Set();
 
-function scheduleExternalRescan() {
+function scheduleExternalRescan(deferredDeletedIds = []) {
+  for (const id of Array.isArray(deferredDeletedIds) ? deferredDeletedIds : []) {
+    if (id) externalPendingDeletedIds.add(id);
+  }
   clearTimeout(externalRescanTimer);
   externalRescanTimer = setTimeout(async () => {
     externalRescanTimer = null;
-    if (!state.workspace || state.readOnly) return;
+    if (!state.workspace || state.readOnly) {
+      externalPendingDeletedIds.clear();
+      return;
+    }
+    let data = null;
     try {
-      const data = await bridge.rescanWorkspace();
+      data = await bridge.rescanWorkspace();
       if (data && !data.error) syncWorkspaceData(data);
     } catch (_) {
-      
+      data = null;
+    }
+    const rescanOk = Boolean(data && !data.error);
+    const pendingIds = [...externalPendingDeletedIds];
+    externalPendingDeletedIds.clear();
+    for (const docId of pendingIds) {
+      if (rescanOk && state.docs[docId]) {
+        // 扫描后按内容指纹找回为同一 docId（外部改名/移动），标签继续沿用新路径。
+        const tab = state.tabs.find((item) => item.docId === docId);
+        if (tab) {
+          tab.meta = { ...tab.meta, ...(state.docs[docId] || {}) };
+          if (tab.meta.title) tab.title = tab.meta.title;
+        }
+        if (state.activeId === docId) {
+          state.editor?.setDocContext?.({ docPath: state.docs[docId].path || '', docId });
+          updateStatus();
+        }
+        renderTabs();
+      } else {
+        queueExternalConflict(docId, { exists: false, force: true });
+      }
     }
   }, 500);
 }
 
 function handleExternalChange(payload = {}) {
   if (!state.workspace || state.readOnly) return;
-  if (payload.needsRescan) scheduleExternalRescan();
+  const deferredDeletedIds = [];
   if (payload.manifestChanged) {
     const now = Date.now();
     if (now - state.external.manifestNotifiedAt > 2500) {
@@ -5651,10 +5783,18 @@ function handleExternalChange(payload = {}) {
   const changed = Array.isArray(payload.docs) ? payload.docs : [];
   let queued = false;
   for (const doc of changed) {
-    if (openDocs.has(doc.docId)) {
-      queueExternalConflict(doc.docId, { exists: doc.exists !== false, force: true });
-      queued = true;
+    if (!openDocs.has(doc.docId)) continue;
+    if (doc.exists === false && payload.needsRescan) {
+      // 外部改名/移动到其它文件夹会先表现为旧路径消失 + 新文件出现；等补扫按指纹确认
+      // 是否仍是同一文档，再决定是否弹出“外部文件已删除”。
+      deferredDeletedIds.push(doc.docId);
+      continue;
     }
+    queueExternalConflict(doc.docId, { exists: doc.exists !== false, force: true });
+    queued = true;
+  }
+  if (payload.needsRescan || deferredDeletedIds.length) {
+    scheduleExternalRescan(deferredDeletedIds);
   }
   if (!queued && changed.length) {
     const names = changed.map((doc) => doc.title || doc.path).slice(0, 3).join('、');
@@ -10301,16 +10441,46 @@ function showEditorContextMenu({ text, line, x, y, from, to, pos }) {
   hideThesaurus();
 }
 
+function workspaceCreateMenuItems(parent = '') {
+  const hasWorkspace = Boolean(state.workspace && !state.workspace.fileOnly);
+  return [
+    {
+      label: '新建 txt',
+      disabled: !hasWorkspace,
+      onClick: () => createNewDocFile('txt', { parent }),
+    },
+    {
+      label: '新建 md',
+      disabled: !hasWorkspace,
+      onClick: () => createNewDocFile('md', { parent }),
+    },
+    {
+      label: '新建文件夹',
+      disabled: !hasWorkspace,
+      onClick: () => openNewFolderModal(parent),
+    },
+    {
+      label: '新建分卷',
+      disabled: !hasWorkspace,
+      onClick: () => openNewVolumeModal(),
+    },
+    { separator: true },
+    {
+      label: '打开文件',
+      onClick: () => openFilesFromDialog(),
+    },
+  ];
+}
+
+function showWorkspaceTreeContextMenu(event, parent = '') {
+  if (!state.workspace) return;
+  event.preventDefault();
+  showContextMenu(workspaceCreateMenuItems(parent), event.clientX, event.clientY);
+}
+
 function showFolderContextMenu(event, node) {
   const items = [
-    {
-      label: '在此新建章节',
-      onClick: () => openNewDocModal(node.path),
-    },
-    {
-      label: '在此新建文件夹',
-      onClick: () => openNewFolderModal(node.path),
-    },
+    ...workspaceCreateMenuItems(node.path),
     { separator: true },
     {
       label: '导出电子书…',
@@ -13108,7 +13278,7 @@ function defaultParentFolder() {
   return '';
 }
 
-let creatingUntitledTxt = false;
+let creatingUntitledDoc = false;
 
 // 没有打开工作区时，“新建文档”直接使用 Documents/MoCoWord 作为默认位置；
 // 已存在同名工作区则复用，不存在才创建，避免每次点击都弹位置/名称对话框。
@@ -13136,9 +13306,24 @@ async function ensureDefaultWorkspaceForNewDoc() {
   return Boolean(state.workspace);
 }
 
-async function createUntitledTxt() {
-  if (creatingUntitledTxt) return;
-  creatingUntitledTxt = true;
+async function resolveCreatedDocId(created) {
+  if (!created) return '';
+  if (created.id && state.docs[created.id]) return created.id;
+  const findById = () => (created.id && state.docs[created.id] ? created.id : '');
+  const findByPath = () =>
+    created.path ? Object.values(state.docs).find((doc) => doc.path === created.path)?.id || '' : '';
+  let targetId = findById() || findByPath();
+  for (let attempt = 0; !targetId && attempt < 2; attempt += 1) {
+    const data = await refreshWorkspaceState();
+    if (data && !data.error) targetId = findById() || findByPath();
+  }
+  return targetId;
+}
+
+async function createNewDocFile(ext = 'txt', options = {}) {
+  if (creatingUntitledDoc) return;
+  const normalizedExt = ext === 'md' ? 'md' : 'txt';
+  creatingUntitledDoc = true;
   try {
     if (!state.workspace) {
       const ok = await ensureDefaultWorkspaceForNewDoc();
@@ -13154,22 +13339,44 @@ async function createUntitledTxt() {
     }
     const current = activeDoc();
     const parent =
-      current && current.type === 'chapter' && current.path.includes('/')
-        ? current.path.slice(0, current.path.lastIndexOf('/'))
-        : '';
-    const result = await bridge.createDoc({ parent, name: '无标题.txt', type: 'chapter' });
+      options.parent !== undefined
+        ? String(options.parent || '')
+        : current && current.type === 'chapter' && current.path.includes('/')
+          ? current.path.slice(0, current.path.lastIndexOf('/'))
+          : '';
+    const result = await bridge.createDoc({
+      parent,
+      name: `无标题.${normalizedExt}`,
+      type: 'chapter',
+    });
     if (result?.error) {
       toast(result.message || '创建失败', { type: 'error' });
       return;
     }
-    const data = await refreshWorkspaceState();
-    if (data) await openDoc(result.doc.id);
-    toast('已创建 txt；可在文件列表中重命名', { type: 'success', duration: 2400 });
+    await refreshWorkspaceState();
+    const targetId = await resolveCreatedDocId(result.doc);
+    if (!targetId) {
+      toast('文件已创建，但未能打开；请刷新文件列表后重试', { type: 'error', duration: 3600 });
+      return;
+    }
+    await openDoc(targetId);
+    toast(
+      normalizedExt === 'md' ? '已创建 md；可在文件列表中重命名' : '已创建 txt；可在文件列表中重命名',
+      { type: 'success', duration: 2400 }
+    );
   } catch (_) {
     toast('创建失败', { type: 'error' });
   } finally {
-    creatingUntitledTxt = false;
+    creatingUntitledDoc = false;
   }
+}
+
+async function createUntitledTxt() {
+  return createNewDocFile('txt');
+}
+
+async function createUntitledMd() {
+  return createNewDocFile('md');
 }
 
 function openNewDocModal(parentHint = null) {
@@ -17088,9 +17295,15 @@ function bindHeaderEvents() {
     const rect = event.currentTarget.getBoundingClientRect();
     const items = [
       { label: '打开工作区…', onClick: () => openWorkspaceDialog() },
+      { label: '打开文件', onClick: () => openFilesFromDialog() },
       { label: '新建普通文档集', onClick: () => openCreateWorkspaceModal('normal') },
       { label: '新建加密保险箱', onClick: () => openCreateWorkspaceModal('vault') },
       { separator: true },
+      {
+        label: '另存为…',
+        disabled: !state.workspace || state.workspace.fileOnly === true,
+        onClick: () => openSaveAsModal(),
+      },
       {
         label: '备份当前工作区…',
         disabled: !state.workspace,
@@ -17310,7 +17523,7 @@ function bindHeaderEvents() {
 });
   $('#btn-empty-chapter').addEventListener('click', () => {
     if (state.workspace?.fileOnly) return;
-    createUntitledTxt();
+    createUntitledMd();
   });
 }
 
@@ -17318,14 +17531,10 @@ function bindSidebarEvents() {
   $$('#side-tabs .side-tab').forEach((button) => {
     button.addEventListener('click', () => showSide(button.dataset.side));
   });
-  $('#btn-new-chapter').addEventListener('click', () => createUntitledTxt());
-  $('#btn-new-folder').addEventListener('click', () => {
+  $('#side-files').addEventListener('contextmenu', (event) => {
     if (!state.workspace) return;
-    openNewFolderModal('');
-  });
-  $('#btn-new-volume').addEventListener('click', () => {
-    if (!state.workspace) return;
-    openNewVolumeModal();
+    if (event.target.closest('.tree-row, button, input, a')) return;
+    showWorkspaceTreeContextMenu(event, '');
   });
   $('#btn-refresh').addEventListener('click', async () => {
     await saveAllTabs();

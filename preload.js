@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('ink', {
   clearRecents: () => invoke('recents:clear'),
 
   openWorkspaceDialog: () => invoke('workspace:open-dialog'),
+  pickFilesDialog: () => invoke('files:pick-dialog'),
+  openFilePaths: (paths) => invoke('files:open-paths', { paths }),
   openWorkspacePath: (path) => invoke('workspace:open-path', path),
   openDefaultWorkspace: () => invoke('workspace:open-default'),
   currentWorkspace: () => invoke('workspace:current'),
@@ -91,6 +93,7 @@ contextBridge.exposeInMainWorld('ink', {
   adoptExternalDoc: (docId) => invoke('doc:adopt-external', docId),
   saveDocCopy: (payload) => invoke('doc:save-copy', payload),
   exportDocBundle: (docId) => invoke('bundle:export-doc', docId),
+  exportCollectionBundle: (docId) => invoke('bundle:export-collection', docId),
   importDocBundle: (payload = {}) => invoke('bundle:import', payload),
 
   importLocations: () => invoke('importer:locations'),

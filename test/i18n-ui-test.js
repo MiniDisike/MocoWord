@@ -297,7 +297,7 @@ async function main() {
       seal: document.querySelector('.brand-mark')?.textContent,
       tabs: [...document.querySelectorAll('#inspector-tabs button')].map((b) => b.textContent.trim()),
       side: [...document.querySelectorAll('.side-tab')].map((b) => b.textContent.trim()),
-      newChapter: document.querySelector('#btn-new-chapter')?.textContent.trim(),
+      collectionTab: document.querySelector('.side-tab[data-side="chapters"]')?.textContent.trim(),
       trash: document.querySelector('#btn-open-trash')?.textContent.trim(),
       preview: document.querySelector('#btn-preview')?.textContent.trim(),
       save: document.querySelector('#status-save')?.textContent,
@@ -316,7 +316,7 @@ async function main() {
     assert.strictEqual(after.welcomeLangValue, 'ja');
     assert.deepStrictEqual(after.tabs, ['资料', '便签', '大纲', '外观', '打开方式', '安全'].map((k) => source('ja', k)), 'inspector tabs ja');
     assert.strictEqual(after.side[0], source('ja', '文件列表'));
-    assert.strictEqual(after.newChapter, source('ja', '新建章节'));
+    assert.strictEqual(after.collectionTab, source('ja', '卷集'));
     assert.strictEqual(after.trash, source('ja', '回收站'));
     assert.strictEqual(after.preview, source('ja', '预览'));
     assert.strictEqual(after.save, source('ja', '已保存'));
@@ -344,7 +344,7 @@ async function main() {
     const deInfo = await app.evaluate(`(() => ({
       marker: window.__i18nNoReload,
       brand: document.querySelector('.titlebar .brand')?.textContent?.trim(),
-      newChapter: document.querySelector('#btn-new-chapter')?.textContent.trim(),
+      collectionTab: document.querySelector('.side-tab[data-side="chapters"]')?.textContent.trim(),
       trash: document.querySelector('#btn-open-trash')?.textContent.trim(),
       inspectorTab: document.querySelector('#insp-appearance .panel-kicker')?.textContent,
       label: document.querySelector('#insp-appearance .setting-label')?.textContent,
@@ -356,7 +356,7 @@ async function main() {
     }))()`);
     assert.strictEqual(deInfo.marker, 4242);
     assert.strictEqual(deInfo.brand, 'MOCOWORD');
-    assert.strictEqual(deInfo.newChapter, source('de', '新建章节'));
+    assert.strictEqual(deInfo.collectionTab, source('de', '卷集'));
     assert.strictEqual(deInfo.trash, source('de', '回收站'));
     assert.strictEqual(deInfo.inspectorTab, source('de', '外观与排版'));
     assert.strictEqual(deInfo.label, source('de', '界面语言'));

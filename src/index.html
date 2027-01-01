@@ -81,15 +81,12 @@
 
         <div class="side-tabs" id="side-tabs">
           <button class="side-tab active" data-side="files">文件列表</button>
-          <button class="side-tab" data-side="chapters">章节</button>
+          <button class="side-tab" data-side="chapters">卷集</button>
           <button class="side-tab" data-side="search">检索</button>
         </div>
 
         <section id="side-files" class="side-panel">
           <div class="tree-toolbar">
-            <button id="btn-new-chapter" class="mini-btn">新建章节</button>
-            <button id="btn-new-folder" class="mini-btn">文件夹</button>
-            <button id="btn-new-volume" class="mini-btn">分卷</button>
             <button id="btn-refresh" class="icon-btn" title="刷新" aria-label="刷新">
               <svg class="icon"><use href="#i-refresh"></use></svg>
             </button>
@@ -128,7 +125,7 @@
           <div id="chapter-empty" class="panel-empty" hidden>
             <div class="empty-orbit">章</div>
             <p>还没有正文章节。先新建一章，或把已有 Markdown 放进 正文/ 文件夹。</p>
-            <button id="btn-chapter-new" class="ghost-btn">新建章节</button>
+            <button id="btn-chapter-new" class="ghost-btn">新建 txt</button>
           </div>
         </section>
 
@@ -237,7 +234,7 @@
             <h2>把故事写进安静里</h2>
             <p>从左侧选择一篇文档，或新建一篇。</p>
             <button id="btn-empty-new" class="primary-btn">新建 txt</button>
-            <button id="btn-empty-chapter" class="ghost-btn">新建章节</button>
+            <button id="btn-empty-chapter" class="ghost-btn">新建 md</button>
           </div>
           <div id="vault-lock-screen" class="lock-screen" hidden>
             <div class="lock-card">

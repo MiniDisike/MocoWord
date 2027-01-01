@@ -185,6 +185,25 @@ async function main() {
     if (quickObserved) {
       assert.strictEqual(quickDocs, 1, '快速打开首屏只应包含目标文档');
     }
+    // 在直接打开的单文件工作区点击 +：新文件必须自动成为当前标签，而不是只出现在文件树里。
+    await evaluate(`document.querySelector('#btn-new-doc').click(); true`);
+    let addedTxt = null;
+    const addDeadline = Date.now() + 12000;
+    while (Date.now() < addDeadline) {
+      try {
+        const info = await evaluate(`(() => {
+          const active = state.tabs.find((tab) => tab.docId === state.activeId);
+          return active ? { path: active.meta?.path || '', content: active.content, tabs: state.tabs.length } : null;
+        })()`);
+        if (info && info.path !== '无标题.txt' && /无标题[^/]*\.txt$/.test(info.path) && info.content === '') {
+          addedTxt = info;
+          break;
+        }
+      } catch (_) {}
+      await sleep(50);
+    }
+    assert(addedTxt, '点击 + 新建 txt 后应自动打开新文档');
+    assert(addedTxt.tabs >= 2, '新建 txt 后应新增标签并处于激活状态');
     assert.strictEqual(exceptions.length, 0, `渲染进程不应抛异常：${exceptions.join('\n')}`);
     console.log(
       `QUICK OPEN UI TEST PASSED · target ${targetShownAt - startedAt}ms · hydrated ${

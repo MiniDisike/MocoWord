@@ -552,6 +552,19 @@ async function phaseNormal(app, data, base) {
   await sleep(800);
   assert(fs.existsSync(diskPath), 'keep mine recreates deleted file');
 
+  const renamedRel = diskRel.replace(/\.md$/i, '-改名移动.md');
+  const renamedDiskPath = diskPath.replace(/\.md$/i, '-改名移动.md');
+  fs.renameSync(diskPath, renamedDiskPath);
+  await app.waitFor(
+    `state.docs[${JSON.stringify(data.chapters[0].id)}]?.path === ${JSON.stringify(renamedRel)} && window.activeTab()?.meta?.path === ${JSON.stringify(renamedRel)}`,
+    8000,
+    'external rename keeps docId and updates path'
+  );
+  await sleep(350);
+  const renameConflict = await app.evaluate(`([...document.querySelectorAll('#modal-root .modal-title')].pop()?.textContent || '')`);
+  assert(!renameConflict.includes('外部文件'), `external rename should not raise delete/edit conflict: ${renameConflict}`);
+  assert(fs.existsSync(renamedDiskPath), 'renamed file stays on disk');
+
   
   const backupPath = backup.path;
   const before = await hashTree(backupPath);

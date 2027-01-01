@@ -6,7 +6,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const assert = require('assert');
-const { createProject } = require('../main/workspace');
+const { createProject, NormalWorkspace } = require('../main/workspace');
+const metaStorage = require('../main/meta-storage');
 
 function tmpDir(name) {
   return path.join(os.tmpdir(), `ink-external-${name}-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`);
@@ -139,6 +140,111 @@ async function main() {
 
   ws.stopWatcher();
   await fsp.rm(base, { recursive: true, force: true });
+
+  console.log('--- external rename/move keeps docId, sidecar, assets and versions ---');
+  const renameBase = tmpDir('rename');
+  await fsp.mkdir(renameBase, { recursive: true });
+  const renamedWs = await createProject({ mode: 'normal', parentPath: renameBase, name: '改名保留资料' });
+  const renamedDoc = renamedWs.orderedChapters()[0];
+  const image = await renamedWs.importImageBuffer({
+    docId: renamedDoc.id,
+    name: '插图.png',
+    data: Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      Buffer.alloc(32, 7),
+    ]),
+  });
+  await renamedWs.writeDoc({
+    docId: renamedDoc.id,
+    content: `# 第一章 灯下\n\n保留资料正文。\n\n![插图](/${image.asset.path})\n`,
+  });
+  await renamedWs.createVersion(renamedDoc.id, { label: '改名前的版本' });
+  const oldPath = renamedDoc.path;
+  const newPath = '归档/改名后的章节.md';
+  await fsp.mkdir(path.join(renamedWs.root, '归档'), { recursive: true });
+  await fsp.rename(
+    path.join(renamedWs.root, ...oldPath.split('/')),
+    path.join(renamedWs.root, ...newPath.split('/'))
+  );
+  await renamedWs.reconcile();
+  await renamedWs.saveManifest();
+  const kept = renamedWs.manifest.docs[renamedDoc.id];
+  assert(kept, 'docId survives external rename/move');
+  assert.strictEqual(kept.path, newPath, 'path follows renamed file');
+  assert.strictEqual(kept.title, '第一章 灯下', 'heading title preserved');
+  assert(renamedWs.manifest.assets.some((asset) => asset.docId === renamedDoc.id), 'asset record preserved');
+  assert(
+    (await renamedWs.listVersions(renamedDoc.id)).some((item) => item.label === '改名前的版本'),
+    'versions preserved'
+  );
+  const keptContent = await renamedWs.readDoc(renamedDoc.id);
+  assert(keptContent.content.includes('保留资料正文。'), 'content readable through same docId');
+  assert(keptContent.content.includes(`/assets/${renamedDoc.id}/`), 'image reference preserved');
+  renamedWs.stopWatcher();
+  await fsp.rm(renameBase, { recursive: true, force: true });
+
+  console.log('--- moving a directly-opened file to another folder keeps its metadata ---');
+  const moveBase = tmpDir('move-across-folders');
+  const metaRoot = path.join(moveBase, 'workspace-meta');
+  const desktopRoot = path.join(moveBase, 'Desktop');
+  const docsRoot = path.join(moveBase, 'Documents');
+  await fsp.mkdir(desktopRoot, { recursive: true });
+  await fsp.mkdir(docsRoot, { recursive: true });
+  const settingsStore = {
+    load: async () => ({ recents: [{ path: desktopRoot, type: 'normal' }] }),
+    save: async () => {},
+    addRecent: async () => {},
+  };
+  const desktopWs = new NormalWorkspace(desktopRoot, settingsStore, undefined, {
+    metaDir: metaStorage.metaDirForFolder(desktopRoot, metaRoot),
+  });
+  await desktopWs.open();
+  const moveDoc = (
+    await desktopWs.createDoc({
+      parent: '正文/第一卷',
+      name: '待移动章节.md',
+      type: 'chapter',
+      content: '# 待移动章节\n\n正文内容。\n',
+    })
+  ).doc;
+  const moveImage = await desktopWs.importImageBuffer({
+    docId: moveDoc.id,
+    name: '移动图.png',
+    data: Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(24, 3)]),
+  });
+  await desktopWs.writeDoc({
+    docId: moveDoc.id,
+    content: `# 待移动章节\n\n正文内容。\n\n![移动图](/${moveImage.asset.path})\n`,
+  });
+  await desktopWs.createVersion(moveDoc.id, { label: '移动前版本' });
+  await desktopWs.saveManifest();
+  const movedRel = '被移动章节.md';
+  await fsp.rename(
+    path.join(desktopRoot, ...moveDoc.path.split('/')),
+    path.join(docsRoot, ...movedRel.split('/'))
+  );
+  const docsWs = new NormalWorkspace(docsRoot, settingsStore, undefined, {
+    metaDir: metaStorage.metaDirForFolder(docsRoot, metaRoot),
+  });
+  await docsWs.open({ quickFile: path.join(docsRoot, ...movedRel.split('/')) });
+  const adoptedDoc = docsWs.manifest.docs[moveDoc.id];
+  assert(adoptedDoc, 'moved file adopts original docId from sibling metadata');
+  assert.strictEqual(adoptedDoc.path, movedRel, 'adopted path points at new folder');
+  assert(docsWs.manifest.assets.some((asset) => asset.docId === moveDoc.id), 'moved asset record preserved');
+  assert(
+    fs.existsSync(path.join(docsWs.root, ...moveImage.asset.path.split('/'))),
+    'moved asset file copied into new workspace'
+  );
+  assert(
+    (await docsWs.listVersions(moveDoc.id)).some((item) => item.label === '移动前版本'),
+    'moved document versions preserved'
+  );
+  const movedContent = await docsWs.readDoc(moveDoc.id);
+  assert(movedContent.content.includes('正文内容。'), 'moved document readable through original docId');
+  await docsWs.saveManifest();
+  desktopWs.stopWatcher();
+  docsWs.stopWatcher();
+  await fsp.rm(moveBase, { recursive: true, force: true });
   console.log('external change tests passed');
 }
 
